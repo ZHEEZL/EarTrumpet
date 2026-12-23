@@ -25,12 +25,12 @@ copy /y "%MOJO_NATIVE%\LLVMSupport.dll" dist\ >nul || exit /b 1
 if exist assets\Icon-Dark.ico copy /y assets\Icon-Dark.ico dist\assets\ >nul
 if exist assets\Icon-Light.ico copy /y assets\Icon-Light.ico dist\assets\ >nul
 
-echo [3/4] Compiling EarTrumpetMojo.exe with Mojo 1.4.0 opt...
-call "%MOJO_CMD%" build -I src src\main.mojo -o dist\EarTrumpetMojo.exe || exit /b 1
+echo [3/4] Compiling EarTrumpetMojo.exe with Mojo 1.4.0 opt (x86-64 baseline)...
+call "%MOJO_CMD%" build --target-cpu x86-64 -I src src\main.mojo -o dist\EarTrumpetMojo.exe || exit /b 1
 editbin /nologo /subsystem:windows dist\EarTrumpetMojo.exe >nul || exit /b 1
 
 echo [4/4] Building and running core unit tests...
-call "%MOJO_CMD%" build -I src tests\test_core.mojo -o obj\test_core.exe || exit /b 1
+call "%MOJO_CMD%" build --target-cpu x86-64 -I src tests\test_core.mojo -o obj\test_core.exe || exit /b 1
 copy /y dist\*.dll obj\ >nul
 obj\test_core.exe || exit /b 1
 

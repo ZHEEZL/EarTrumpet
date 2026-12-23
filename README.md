@@ -16,7 +16,7 @@
 
 ## Что нового по сравнению со старым EarTrumpet 2.3.0.0
 
-| | Старый EarTrumpet (2.3.0.0) | EarTrumpet Mojo (1.1.0) |
+| | Старый EarTrumpet (2.3.0.0) | EarTrumpet Mojo (1.1.1) |
 | --- | --- | --- |
 | Рантайм | x86, .NET Framework 4.6.2, WPF | Нативный x64 Mojo 1.4.0 + Direct2D/DirectWrite |
 | Память в фоне (трей) | ~45–80+ МБ | **~21 МБ** Working Set |
@@ -35,12 +35,13 @@
 
 ## Быстрый старт (готовый релиз)
 
-1. Скачай `EarTrumpetMojo-v1.1.0-win-x64.zip` из Releases (и при желании сверь `.sha256`).
+1. Скачай `EarTrumpetMojo-v1.1.1-win-x64.zip` из Releases (и при желании сверь `.sha256`).
 2. Распакуй в любую удобную папку (поддерживаются пробелы и кириллица в пути).
 3. Запусти `EarTrumpetMojo.exe`.
 4. *(Опционально)* В **Настройках** включи **«Запуск вместе с Windows»** и отключи автозапуск старого EarTrumpet в Диспетчере задач.
 
 > Настройки и правила приложений сохраняются в `%APPDATA%\EarTrumpetMojo\config.ini`.
+> Сборка нацелена на универсальный **x86-64 (SSE2)** — работает на процессорах Intel и AMD. На совсем чистой Windows без VC++ библиотек может понадобиться **Microsoft Visual C++ Redistributable 2015–2022 (x64)** (`VCRUNTIME140.dll`, `VCRUNTIME140_1.dll`, `MSVCP140.dll`).
 
 ---
 
@@ -99,11 +100,11 @@ EarTrumpetMojo.exe --smoke-ui out.bmp [--expanded] [--recording] [--light]
 
 ```cmd
 build.cmd
-powershell -ExecutionPolicy Bypass -File package.ps1 -Version 1.1.0
+powershell -ExecutionPolicy Bypass -File package.ps1 -Version 1.1.1
 ```
 
-`build.cmd` собирает `dist\AudioBridge.dll`, `dist\EarTrumpetMojo.exe`, копирует runtime DLL и запускает модульные тесты (`tests\test_core.mojo`, включая проверку размеров всех C-ABI структур).
-`package.ps1` упаковывает переносимый архив `release\EarTrumpetMojo-v1.1.0-win-x64.zip` + `.sha256` и автоматически проверяет распаковку и `--dump` из временной папки с пробелами и кириллицей.
+`build.cmd` собирает `dist\AudioBridge.dll`, `dist\EarTrumpetMojo.exe` с `--target-cpu x86-64` (SSE2, совместимо с Intel и AMD), копирует runtime DLL и запускает модульные тесты (`tests\test_core.mojo`, включая проверку размеров всех C-ABI структур).
+`package.ps1` упаковывает переносимый архив `release\EarTrumpetMojo-v1.1.1-win-x64.zip` + `.sha256` и автоматически проверяет распаковку и `--dump` из временной папки с пробелами и кириллицей.
 
 ---
 

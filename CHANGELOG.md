@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1 — 2026-12-24
+
+### Исправлено
+- **Совместимость с процессорами Intel и старыми AMD**: в `build.cmd` добавлен `--target-cpu x86-64` (базовый набор `SSE2`), чтобы Mojo 1.4.0 не генерировал инструкции хостового CPU (`znver4` / AVX-512 / AVX2 / BMI).
+- Заменён `std.math.round` в `src/audio_math.mojo` на SSE2-совместимый `_round_int` (без SSE4.1 LLVM опускал `round` в отсутствующий в Windows UCRT `roundeven`).
+- В `README.md` задокументирована зависимость от **Microsoft Visual C++ Redistributable 2015–2022 (x64)** на чистой Windows.
+
 ## 1.1.0 — 2026-12-24
 
 ### Изменено и упрощено

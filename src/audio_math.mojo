@@ -1,7 +1,14 @@
 """Pure Mojo audio math: volume curves, dB formatting, peak ballistics, scroll acceleration."""
 
-from std.math import exp, log, log10, round
+from std.math import exp, log, log10
 from types import CURVE_LINEAR, CURVE_EARTRUMPET_LOG, CURVE_PERCEPTUAL_CUBE
+
+
+def _round_int(x: Float64) -> Int:
+    """Baseline SSE2-safe rounding (avoids unresolved roundeven on Windows UCRT without SSE4.1)."""
+    if x >= 0.0:
+        return Int(x + 0.5)
+    return -Int(-x + 0.5)
 
 # Matches EarTrumpet's CURVE_FACTOR = 5.757f for logarithmic mode
 comptime EARTRUMPET_CURVE_FACTOR: Float64 = 5.757
@@ -57,7 +64,7 @@ def linear_to_display(linear_vol: Float32, curve: Int32) -> Float32:
 def to_volume_pct(display_vol: Float32) -> Int:
     """Convert [0..1] display volume to rounded integer percentage [0..100]."""
     var v = clamp01_f64(Float64(display_vol))
-    var pct = Int(round(v * 100.0))
+    var pct = _round_int(v * 100.0)
     if pct < 0:
         return 0
     if pct > 100:
@@ -79,7 +86,7 @@ def format_db(linear_vol: Float32, is_muted: Bool) -> String:
     var db = Float64(linear_to_db(linear_vol))
     if db >= -0.05:
         return String("0.0 dB")
-    var tenths = Int(round(db * 10.0))
+    var tenths = _round_int(db * 10.0)
     var neg = tenths < 0
     if neg:
         tenths = -tenths
