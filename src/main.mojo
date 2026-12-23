@@ -6,7 +6,6 @@ from types import (
     EtmSessionInfo,
     EtmMenuItem,
     EtmRuleDisplay,
-    EtmMixerRow,
     ETM_EV_QUIT,
     ETM_EV_TRAY_LEFT,
     ETM_EV_TRAY_RIGHT,
@@ -21,10 +20,8 @@ from types import (
     ETM_EV_FLYOUT_DEACTIVATE,
     ETM_EV_TICK,
     ETM_EV_GLOBAL_WHEEL,
-    ETM_EV_MIXER_CLOSE,
     ETM_EV_SETTINGS_CHANGED,
     ETM_EV_SETTINGS_HOTKEY,
-    ETM_EV_MIXER_ACTION,
     ETM_EV_TASKBAR_CREATED,
     ETM_EV_RULE_DELETE,
     ETM_EV_SETTINGS_ACTION,
@@ -36,7 +33,6 @@ from types import (
     ETM_PTR_WHEEL,
     ETM_PTR_MIDDLE_UP,
     ETM_HK_FLYOUT,
-    ETM_HK_MIXER,
     ETM_HK_SETTINGS,
     ETM_HK_MASTER_MUTE,
     ETM_HK_MIC_MUTE,
@@ -46,7 +42,6 @@ from types import (
     ETM_HK_ABS_VOL_DOWN,
     ETM_MCMD_SET_DEFAULT_DEV,
     ETM_MCMD_SET_COMM_DEV,
-    ETM_MCMD_OPEN_MIXER,
     ETM_MCMD_OPEN_SETTINGS,
     ETM_MCMD_EXIT,
     ETM_MCMD_LEGACY_MIXER,
@@ -124,11 +119,9 @@ from ui_layout import (
     HIT_APP_CH_R,
     HIT_DEV_CH_L,
     HIT_DEV_CH_R,
-    HIT_BTN_MIXER,
     HIT_BTN_SETTINGS,
     HIT_BTN_SOUND_CPL,
     HIT_BTN_EXIT,
-    HIT_MIXER_BACK,
     build_flyout_scene,
     hit_test,
 )
@@ -143,7 +136,6 @@ from i18n import (
     s_cpl_sounds,
     s_open_sound_settings,
     s_open_apps_vol,
-    s_mixer,
     s_settings,
     s_exit,
     s_set_default_media,
@@ -248,7 +240,7 @@ struct AppController:
         save_config(self.cfg_path, self.cfg)
 
     def register_all_hotkeys(self) raises:
-        for i in range(9):
+        for i in range(8):
             self.bridge.register_hotkey(Int32(i + 1), self.cfg.hk_vk[i], self.cfg.hk_mods[i])
         self.bridge.set_global_wheel_hook(self.cfg.scroll_global)
 
@@ -370,53 +362,8 @@ struct AppController:
     def render_flyout(mut self) raises:
         build_flyout_scene(self.dl, self.model, self.cfg, self.ui, self.is_dark(), self.is_ru(), self.accent)
         self.bridge.flyout_present(
-            self.dl.cmds, self.dl.pool, self.dl.width, self.dl.height, self.is_dark(), self.cfg.backdrop_mode
+            self.dl.cmds, self.dl.pool, FLYOUT_W, self.dl.height, self.is_dark(), self.cfg.backdrop_mode
         )
-
-    def push_mixer(self) raises:
-        var rows = List[EtmMixerRow]()
-        for di in range(len(self.model.devices)):
-            var d = self.model.devices[di].copy()
-            var dr = EtmMixerRow()
-            dr.is_device = 1
-            dr.dev_idx = Int32(di)
-            dr.sess_idx = -1
-            dr.is_muted = Int32(1) if d.is_muted else Int32(0)
-            dr.is_default = Int32(1) if d.is_default_media else Int32(0)
-            dr.is_active = 1
-            dr.flow = d.flow
-            dr.display_vol = linear_to_display(d.volume_lin, self.cfg.volume_curve)
-            dr.peak_l = d.peak_l
-            dr.peak_r = d.peak_r
-            dr.hold_l = d.hold_l
-            dr.hold_r = d.hold_r
-            string_to_c_array(dr.title, d.name)
-            rows.append(dr^)
-
-            for si in range(len(d.sessions)):
-                var s = d.sessions[si].copy()
-                if s.is_hidden and not self.cfg.show_hidden:
-                    continue
-                var ar = EtmMixerRow()
-                ar.is_device = 0
-                ar.dev_idx = Int32(di)
-                ar.sess_idx = Int32(si)
-                ar.is_muted = Int32(1) if s.is_muted else Int32(0)
-                ar.is_active = Int32(1) if s.is_active else Int32(0)
-                ar.is_pinned = Int32(1) if s.is_pinned else Int32(0)
-                ar.is_system_sounds = Int32(1) if s.is_system_sounds else Int32(0)
-                ar.flow = d.flow
-                ar.pid = s.pid
-                ar.display_vol = linear_to_display(s.volume_lin, self.cfg.volume_curve)
-                ar.peak_l = s.peak_l
-                ar.peak_r = s.peak_r
-                ar.hold_l = s.hold_l
-                ar.hold_r = s.hold_r
-                string_to_c_array(ar.title, s.display_name)
-                string_to_c_array(ar.icon_key, s.app_id if s.app_id.byte_length() > 0 else s.exe_name)
-                rows.append(ar^)
-
-        self.bridge.mixer_update(rows, self.is_dark(), self.is_ru(), self.cfg.show_peak_meters, self.accent)
 
     def push_settings(self, show: Bool = False) raises:
         var snap = self.cfg.to_snapshot(self.bridge.get_autostart())
@@ -429,8 +376,7 @@ struct AppController:
             self.bridge.settings_update(snap, rules, self.is_dark(), self.accent)
 
     def sync_tick_state(self) raises:
-        var active = self.bridge.flyout_is_visible() or self.bridge.mixer_is_visible()
-        self.bridge.set_tick_active(active)
+        self.bridge.set_tick_active(self.bridge.flyout_is_visible())
 
     def set_device_vol_display(mut self, di: Int, disp_vol: Float32) raises:
         if di < 0 or di >= len(self.model.devices):
@@ -523,44 +469,23 @@ struct AppController:
                 if next_v <= 0.001:
                     self.abs_muted_ids.append(id)
 
-    def toggle_flyout(mut self, open_mixer: Bool = False) raises:
+    def toggle_flyout(mut self) raises:
         if self.bridge.flyout_is_visible():
-            if open_mixer and (not self.ui.mixer_mode):
-                self.ui.mixer_mode = True
-                self.ui.mixer_scroll_x = 0.0
-                self.ui.scroll_y = 0.0
-                self.render_flyout()
-                return
-            self.ui.mixer_mode = False
-            self.ui.mixer_scroll_x = 0.0
             self.bridge.flyout_hide()
             self.sync_tick_state()
             return
         self.refresh_audio(False)
         self.ui.drag_kind = 0
         self.ui.scroll_y = 0.0
-        self.ui.mixer_scroll_x = 0.0
-        self.ui.mixer_mode = open_mixer
         build_flyout_scene(self.dl, self.model, self.cfg, self.ui, self.is_dark(), self.is_ru(), self.accent)
-        self.bridge.flyout_show(self.dl.width, self.dl.height, self.is_dark(), self.cfg.backdrop_mode)
+        self.bridge.flyout_show(FLYOUT_W, self.dl.height, self.is_dark(), self.cfg.backdrop_mode)
         self.bridge.flyout_present(
-            self.dl.cmds, self.dl.pool, self.dl.width, self.dl.height, self.is_dark(), self.cfg.backdrop_mode
+            self.dl.cmds, self.dl.pool, FLYOUT_W, self.dl.height, self.is_dark(), self.cfg.backdrop_mode
         )
         self.sync_tick_state()
 
     def handle_common_menu_cmd(mut self, cmd: Int32) raises:
-        if cmd == ETM_MCMD_OPEN_MIXER:
-            if not self.bridge.flyout_is_visible():
-                self.toggle_flyout(True)
-            else:
-                self.ui.mixer_mode = True
-                self.ui.mixer_scroll_x = 0.0
-                self.ui.scroll_y = 0.0
-                self.render_flyout()
-            self.sync_tick_state()
-        elif cmd == ETM_MCMD_OPEN_SETTINGS:
-            self.ui.mixer_mode = False
-            self.ui.mixer_scroll_x = 0.0
+        if cmd == ETM_MCMD_OPEN_SETTINGS:
             self.bridge.flyout_hide()
             self.push_settings(True)
             self.sync_tick_state()
@@ -620,12 +545,11 @@ struct AppController:
         items.append(make_menu_item(ETM_MCMD_SHOW_HIDDEN, MENU_CHECKED if self.cfg.show_hidden else Int32(0), s_show_hidden(ru)))
         items.append(make_menu_item(ETM_MCMD_RESET_ENDPOINTS, 0, s_reset_routing(ru)))
         items.append(make_menu_sep())
-        items.append(make_menu_item(ETM_MCMD_OPEN_MIXER, 0, s_mixer(ru)))
         items.append(make_menu_item(ETM_MCMD_OPEN_SETTINGS, 0, s_settings(ru)))
         items.append(make_menu_item(ETM_MCMD_EXIT, 0, s_exit(ru)))
 
         var cmd = self.bridge.tray_show_menu(items, sx, sy, self.is_dark())
-        if cmd >= ETM_MCMD_SET_DEFAULT_DEV and cmd < ETM_MCMD_OPEN_MIXER:
+        if cmd >= ETM_MCMD_SET_DEFAULT_DEV and cmd < ETM_MCMD_OPEN_SETTINGS:
             var idx = Int((cmd - ETM_MCMD_SET_DEFAULT_DEV) // 2)
             if idx >= 0 and idx < len(self.model.devices):
                 _ = self.bridge.set_default_device(self.model.devices[idx].id, 3)
@@ -823,15 +747,6 @@ struct AppController:
                     self.set_session_vol_display(hb.dev_idx, hb.sess_idx, cur + step)
                     self.render_flyout()
                     return
-            # Scroll horizontally in mixer mode, vertically otherwise
-            if self.ui.mixer_mode and self.dl.max_scroll_x > 0.5:
-                self.ui.mixer_scroll_x -= Float32(ev.arg1) * 0.45
-                if self.ui.mixer_scroll_x < 0.0:
-                    self.ui.mixer_scroll_x = 0.0
-                if self.ui.mixer_scroll_x > self.dl.max_scroll_x:
-                    self.ui.mixer_scroll_x = self.dl.max_scroll_x
-                self.render_flyout()
-                return
             if self.dl.max_scroll > 0.0:
                 self.ui.scroll_y -= Float32(ev.arg1) * 0.35
                 if self.ui.scroll_y < 0.0:
@@ -902,12 +817,10 @@ struct AppController:
             if hb.kind == HIT_TAB_PLAYBACK:
                 self.cfg.active_tab = 0
                 self.ui.scroll_y = 0.0
-                self.ui.mixer_scroll_x = 0.0
                 self.save_cfg()
             elif hb.kind == HIT_TAB_RECORDING:
                 self.cfg.active_tab = 1
                 self.ui.scroll_y = 0.0
-                self.ui.mixer_scroll_x = 0.0
                 self.save_cfg()
             elif hb.kind == HIT_CURVE_CHIP:
                 self.cfg.volume_curve = (self.cfg.volume_curve + 1) % 3
@@ -976,18 +889,6 @@ struct AppController:
                     ch,
                     lin,
                 )
-            elif hb.kind == HIT_BTN_MIXER:
-                self.ui.mixer_mode = True
-                self.ui.mixer_scroll_x = 0.0
-                self.ui.scroll_y = 0.0
-                self.render_flyout()
-                return
-            elif hb.kind == HIT_MIXER_BACK:
-                self.ui.mixer_mode = False
-                self.ui.mixer_scroll_x = 0.0
-                self.ui.scroll_y = 0.0
-                self.render_flyout()
-                return
             elif hb.kind == HIT_BTN_SETTINGS:
                 self.handle_common_menu_cmd(ETM_MCMD_OPEN_SETTINGS)
                 return
@@ -1021,16 +922,12 @@ struct AppController:
             self.update_tray()
             if self.bridge.flyout_is_visible():
                 self.render_flyout()
-            if self.bridge.mixer_is_visible():
-                self.push_mixer()
         elif ev.kind == ETM_EV_THEME_CHANGED:
             self.sys_light = ev.arg0 != 0
             self.accent = UInt32(ev.arg1)
             self.update_tray()
             if self.bridge.flyout_is_visible():
                 self.render_flyout()
-            if self.bridge.mixer_is_visible():
-                self.push_mixer()
             if self.bridge.settings_is_visible():
                 self.push_settings(False)
         elif ev.kind == ETM_EV_TASKBAR_CREATED:
@@ -1039,8 +936,6 @@ struct AppController:
             var hk = ev.arg0
             if hk == ETM_HK_FLYOUT:
                 self.toggle_flyout()
-            elif hk == ETM_HK_MIXER:
-                self.toggle_flyout(True)
             elif hk == ETM_HK_SETTINGS:
                 self.push_settings(True)
             elif hk == ETM_HK_MASTER_MUTE:
@@ -1063,20 +958,13 @@ struct AppController:
             self.handle_flyout_pointer(ev)
         elif ev.kind == ETM_EV_FLYOUT_DEACTIVATE:
             self.ui.drag_kind = 0
-            self.ui.mixer_mode = False
-            self.ui.mixer_scroll_x = 0.0
             self.bridge.flyout_hide()
             self.sync_tick_state()
         elif ev.kind == ETM_EV_FLYOUT_KEY:
             var vk = ev.arg0
             var ctrl = (ev.arg1 & 2) != 0
             if vk == VK_ESCAPE:
-                if self.ui.mixer_mode:
-                    self.ui.mixer_mode = False
-                    self.ui.mixer_scroll_x = 0.0
-                    self.ui.scroll_y = 0.0
-                    self.render_flyout()
-                elif self.ui.search_text.byte_length() > 0:
+                if self.ui.search_text.byte_length() > 0:
                     self.ui.search_text = String("")
                     self.ui.search_focused = False
                     self.render_flyout()
@@ -1105,8 +993,7 @@ struct AppController:
                 self.render_flyout()
         elif ev.kind == ETM_EV_TICK:
             var fly_vis = self.bridge.flyout_is_visible()
-            var mix_vis = self.bridge.mixer_is_visible()
-            if (not fly_vis) and (not mix_vis):
+            if not fly_vis:
                 self.sync_tick_state()
                 return
             var now_ms = self.bridge.get_tick_ms()
@@ -1146,31 +1033,7 @@ struct AppController:
                 # Skip redrawing completely when audio is completely silent!
                 if any_peak or self.prev_any_peak:
                     self.prev_any_peak = any_peak
-                    if fly_vis:
-                        self.render_flyout()
-                    if mix_vis:
-                        self.push_mixer()
-        elif ev.kind == ETM_EV_MIXER_CLOSE:
-            self.sync_tick_state()
-        elif ev.kind == ETM_EV_MIXER_ACTION:
-            var act = ev.arg0
-            var di = Int(ev.arg1)
-            var si = Int(ev.arg2)
-            if act == 1:
-                if si < 0:
-                    self.set_device_vol_display(di, ev.f0)
-                else:
-                    self.set_session_vol_display(di, si, ev.f0)
-            elif act == 2:
-                if si < 0:
-                    self.toggle_device_mute(di)
-                else:
-                    self.toggle_session_mute(di, si)
-            elif act == 3 and di >= 0 and di < len(self.model.devices):
-                _ = self.bridge.set_default_device(self.model.devices[di].id, 3)
-                self.refresh_audio(False)
-                self.update_tray()
-            self.push_mixer()
+                    self.render_flyout()
         elif ev.kind == ETM_EV_SETTINGS_CHANGED:
             var sid = ev.arg0
             var val = ev.arg1
@@ -1203,11 +1066,9 @@ struct AppController:
             self.push_settings(False)
             if self.bridge.flyout_is_visible():
                 self.render_flyout()
-            if self.bridge.mixer_is_visible():
-                self.push_mixer()
         elif ev.kind == ETM_EV_SETTINGS_HOTKEY:
             var idx = Int(ev.arg0) - 1
-            if idx >= 0 and idx < 9:
+            if idx >= 0 and idx < 8:
                 self.cfg.hk_vk[idx] = ev.arg1
                 self.cfg.hk_mods[idx] = ev.arg2
                 self.bridge.register_hotkey(ev.arg0, ev.arg1, ev.arg2)
@@ -1244,7 +1105,6 @@ def main() raises:
     var mode_dump = False
     var smoke_bmp = String("")
     var smoke_expanded = False
-    var smoke_mixer = False
     var smoke_tab = Int32(0)
     var smoke_light = False
 
@@ -1258,8 +1118,6 @@ def main() raises:
             smoke_bmp = bridge.get_arg(i)
         elif a == "--expanded":
             smoke_expanded = True
-        elif a == "--mixer":
-            smoke_mixer = True
         elif a == "--recording":
             smoke_tab = 1
         elif a == "--light":
@@ -1289,7 +1147,6 @@ def main() raises:
     if smoke_bmp.byte_length() > 0:
         app.cfg.is_expanded = smoke_expanded
         app.cfg.active_tab = smoke_tab
-        app.ui.mixer_mode = smoke_mixer
         if smoke_light:
             app.cfg.theme_mode = THEME_LIGHT
         else:
@@ -1298,7 +1155,7 @@ def main() raises:
         app.render_flyout()
         _ = app.bridge.flyout_save_bmp(smoke_bmp)
         app.bridge.write_stdout(
-            "SMOKE_OK w=" + String(app.dl.width) + " h=" + String(app.dl.height)
+            "SMOKE_OK w=" + String(FLYOUT_W) + " h=" + String(app.dl.height)
             + " cmds=" + String(len(app.dl.cmds))
             + " devs=" + String(len(app.model.devices))
             + " mem_kb=" + String(app.bridge.get_working_set_kb()) + "\n"

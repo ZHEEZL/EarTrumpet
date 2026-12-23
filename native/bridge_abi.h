@@ -29,15 +29,12 @@ enum EtmEventKind {
     ETM_EV_MENU_CMD = 13,
     ETM_EV_TICK = 14,
     ETM_EV_GLOBAL_WHEEL = 15,
-    ETM_EV_MIXER_CLOSE = 16,
     ETM_EV_SETTINGS_CHANGED = 17,
     ETM_EV_SETTINGS_HOTKEY = 18,
-    ETM_EV_MIXER_ACTION = 19,
     ETM_EV_TASKBAR_CREATED = 20,
     ETM_EV_RULE_DELETE = 21,
     ETM_EV_SETTINGS_ACTION = 22,
     ETM_EV_OPEN_SETTINGS = 23,
-    ETM_EV_OPEN_MIXER = 24,
     ETM_EV_TRAY_HOVER = 25,
 };
 
@@ -80,24 +77,22 @@ enum EtmTextFlags {
     ETM_TXT_MONO = 256,
 };
 
-// Hotkey IDs
+// Hotkey IDs (1..8)
 enum EtmHotkeyId {
     ETM_HK_FLYOUT = 1,
-    ETM_HK_MIXER = 2,
-    ETM_HK_SETTINGS = 3,
-    ETM_HK_MASTER_MUTE = 4,
-    ETM_HK_MIC_MUTE = 5,
-    ETM_HK_VOL_UP = 6,
-    ETM_HK_VOL_DOWN = 7,
-    ETM_HK_ABS_VOL_UP = 8,
-    ETM_HK_ABS_VOL_DOWN = 9,
+    ETM_HK_SETTINGS = 2,
+    ETM_HK_MASTER_MUTE = 3,
+    ETM_HK_MIC_MUTE = 4,
+    ETM_HK_VOL_UP = 5,
+    ETM_HK_VOL_DOWN = 6,
+    ETM_HK_ABS_VOL_UP = 7,
+    ETM_HK_ABS_VOL_DOWN = 8,
 };
 
 // Menu command IDs
 enum EtmMenuCmd {
     ETM_MCMD_SET_DEFAULT_DEV = 100,
     ETM_MCMD_SET_COMM_DEV = 101,
-    ETM_MCMD_OPEN_MIXER = 200,
     ETM_MCMD_OPEN_SETTINGS = 201,
     ETM_MCMD_EXIT = 202,
     ETM_MCMD_LEGACY_MIXER = 203,
@@ -207,8 +202,8 @@ typedef struct EtmSettingsSnapshot {
     int32_t is_expanded;
     int32_t autostart;
     int32_t active_tab;       // 0=playback, 1=recording
-    int32_t hk_vk[9];         // 0-indexed by (hk_id - 1)
-    int32_t hk_mods[9];
+    int32_t hk_vk[8];         // 0-indexed by (hk_id - 1)
+    int32_t hk_mods[8];
     int32_t rule_count;
     int32_t version_label;
     int32_t readout_mode;     // 0=0-100 (default), 1=dB while hover/drag, 2=always dB
@@ -218,27 +213,6 @@ typedef struct EtmRuleDisplay {
     char label[128];
     char detail[256];
 } EtmRuleDisplay;
-
-typedef struct EtmMixerRow {
-    int32_t is_device;
-    int32_t dev_idx;
-    int32_t sess_idx;
-    int32_t is_muted;
-    int32_t is_default;
-    int32_t is_active;
-    int32_t is_pinned;
-    int32_t is_system_sounds;
-    int32_t flow;
-    uint32_t pid;
-    float display_vol;        // [0..1] curved
-    float peak_l;
-    float peak_r;
-    float hold_l;
-    float hold_r;
-    char title[192];
-    char subtitle[192];
-    char icon_key[256];
-} EtmMixerRow;
 
 // Lifecycle & event loop
 ETM_API int32_t etm_init(int32_t headless);
@@ -307,12 +281,7 @@ ETM_API int32_t etm_flyout_get_popup_anchor(int32_t dip_x, int32_t dip_y, int32_
 ETM_API float etm_get_taskbar_dpi_scale(void);
 ETM_API int32_t etm_flyout_is_cursor_over_tray(void);
 
-// Full Mixer & Settings windows
-ETM_API void etm_mixer_show_or_toggle(int32_t dark_mode, int32_t is_ru);
-ETM_API void etm_mixer_hide(void);
-ETM_API int32_t etm_mixer_is_visible(void);
-ETM_API void etm_mixer_update(const EtmMixerRow* rows, int32_t row_count, int32_t dark_mode, int32_t is_ru, int32_t show_peaks, uint32_t accent_argb);
-
+// Settings window
 ETM_API void etm_settings_show_or_focus(const EtmSettingsSnapshot* snap, const EtmRuleDisplay* rules, int32_t rule_count, int32_t dark_mode, uint32_t accent_argb);
 ETM_API void etm_settings_update(const EtmSettingsSnapshot* snap, const EtmRuleDisplay* rules, int32_t rule_count, int32_t dark_mode, uint32_t accent_argb);
 ETM_API int32_t etm_settings_is_visible(void);

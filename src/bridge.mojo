@@ -10,7 +10,6 @@ from types import (
     EtmMenuItem,
     EtmSettingsSnapshot,
     EtmRuleDisplay,
-    EtmMixerRow,
 )
 
 
@@ -277,31 +276,6 @@ struct AudioBridge(Movable):
             Int32(dip_x), Int32(dip_y), Pointer(to=sx), Pointer(to=sy)
         )
         return (sx, sy)
-
-    def mixer_show_or_toggle(self, dark_mode: Bool, is_ru: Bool) raises:
-        self.lib.get_function("etm_mixer_show_or_toggle")(
-            Int32(1) if dark_mode else Int32(0), Int32(1) if is_ru else Int32(0)
-        )
-
-    def mixer_is_visible(self) raises -> Bool:
-        return self.lib.get_function[Int32]("etm_mixer_is_visible")() != 0
-
-    def mixer_update(
-        self,
-        rows: List[EtmMixerRow],
-        dark_mode: Bool,
-        is_ru: Bool,
-        show_peaks: Bool,
-        accent_argb: UInt32,
-    ) raises:
-        self.lib.get_function("etm_mixer_update")(
-            rows.unsafe_ptr(),
-            Int32(len(rows)),
-            Int32(1) if dark_mode else Int32(0),
-            Int32(1) if is_ru else Int32(0),
-            Int32(1) if show_peaks else Int32(0),
-            accent_argb,
-        )
 
     def settings_show_or_focus(
         self,

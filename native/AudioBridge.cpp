@@ -498,12 +498,6 @@ ETM_API int32_t etm_flyout_get_popup_anchor(int32_t dip_x, int32_t dip_y, int32_
 ETM_API float etm_get_taskbar_dpi_scale(void) { return UiGetTaskbarDpiScale(); }
 ETM_API int32_t etm_flyout_is_cursor_over_tray(void) { return UiIsCursorOverTray(); }
 
-ETM_API void etm_mixer_show_or_toggle(int32_t dark_mode, int32_t is_ru) { UiMixerShowOrToggle(dark_mode, is_ru); }
-ETM_API void etm_mixer_hide(void) { UiMixerHide(); }
-ETM_API int32_t etm_mixer_is_visible(void) { return UiMixerIsVisible(); }
-ETM_API void etm_mixer_update(const EtmMixerRow* rows, int32_t row_count, int32_t dark_mode, int32_t is_ru, int32_t show_peaks, uint32_t accent_argb) {
-    UiMixerUpdate(rows, row_count, dark_mode, is_ru, show_peaks, accent_argb);
-}
 ETM_API void etm_settings_show_or_focus(const EtmSettingsSnapshot* snap, const EtmRuleDisplay* rules, int32_t rule_count, int32_t dark_mode, uint32_t accent_argb) {
     UiSettingsShowOrFocus(snap, rules, rule_count, dark_mode, accent_argb);
 }

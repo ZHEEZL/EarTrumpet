@@ -55,20 +55,6 @@ def s_collapse(is_ru: Bool) -> String:
     return tr(is_ru, "Свернуть", "Collapse")
 
 
-def s_mixer(is_ru: Bool) -> String:
-    return tr(is_ru, "Микшер", "Mixer")
-
-
-def s_back(is_ru: Bool) -> String:
-    return tr(is_ru, "Назад", "Back")
-
-
-def s_devices_count(n: Int, is_ru: Bool) -> String:
-    if is_ru:
-        return String(n) + " устр."
-    return String(n) + " dev."
-
-
 def s_settings(is_ru: Bool) -> String:
     return tr(is_ru, "Настройки", "Settings")
 

@@ -33,7 +33,7 @@ static HHOOK g_wheelHook = nullptr;
 // Flyout window state
 static HWND g_flyoutHwnd = nullptr;
 static bool g_flyoutVisible = false;
-static int g_flyoutW = 390;
+static int g_flyoutW = 400;
 static int g_flyoutH = 440;
 static int g_flyoutDark = 1;
 static int g_flyoutBackdrop = 0;
@@ -45,22 +45,6 @@ static void* g_flyoutBits = nullptr;
 static int g_flyoutPixW = 0;
 static int g_flyoutPixH = 0;
 static ID2D1DCRenderTarget* g_flyoutRt = nullptr;
-
-// Mixer window state
-static HWND g_mixerHwnd = nullptr;
-static bool g_mixerVisible = false;
-static int g_mixerDark = 1;
-static int g_mixerIsRu = 1;
-static int g_mixerShowPeaks = 1;
-static uint32_t g_mixerAccent = 0xFF60CDFF;
-static std::vector<EtmMixerRow> g_mixerRows;
-static int g_mixerScrollX = 0;
-static int g_mixerDragRow = -1;
-static ID2D1DCRenderTarget* g_mixerRt = nullptr;
-static HDC g_mixerMemDc = nullptr;
-static HBITMAP g_mixerDib = nullptr;
-static HGDIOBJ g_mixerOldBmp = nullptr;
-static int g_mixerPixW = 0, g_mixerPixH = 0;
 
 // Settings window state
 static HWND g_settingsHwnd = nullptr;
@@ -83,21 +67,18 @@ struct IconEntry {
     int w = 0;
     int h = 0;
     ID2D1Bitmap* flyoutBmp = nullptr;
-    ID2D1Bitmap* mixerBmp = nullptr;
 };
 static std::unordered_map<std::string, IconEntry> g_iconCache;
 
-static void ClearIconTargetBitmaps(bool flyout, bool mixer) {
+static void ClearIconTargetBitmaps() {
     for (auto& kv : g_iconCache) {
-        if (flyout && kv.second.flyoutBmp) { kv.second.flyoutBmp->Release(); kv.second.flyoutBmp = nullptr; }
-        if (mixer && kv.second.mixerBmp) { kv.second.mixerBmp->Release(); kv.second.mixerBmp = nullptr; }
+        if (kv.second.flyoutBmp) { kv.second.flyoutBmp->Release(); kv.second.flyoutBmp = nullptr; }
     }
 }
 
 static void ClearAllIcons() {
     for (auto& kv : g_iconCache) {
         if (kv.second.flyoutBmp) kv.second.flyoutBmp->Release();
-        if (kv.second.mixerBmp) kv.second.mixerBmp->Release();
         delete[] kv.second.bgra;
     }
     g_iconCache.clear();
@@ -226,8 +207,7 @@ static bool EnsureDibSurface(HWND hWnd, int pixW, int pixH, HDC& memDc, HBITMAP&
     if (pixH < 1) pixH = 1;
     if (memDc && dib && curW == pixW && curH == pixH && rt) return true;
 
-    if (isFlyout) ClearIconTargetBitmaps(true, false);
-    else ClearIconTargetBitmaps(false, true);
+    if (isFlyout) ClearIconTargetBitmaps();
 
     if (memDc && oldBmp) { SelectObject(memDc, oldBmp); oldBmp = nullptr; }
     if (dib) { DeleteObject(dib); dib = nullptr; }
@@ -398,13 +378,12 @@ static IconEntry* GetOrLoadAppIcon(uint32_t pid, const std::string& keyStr) {
     return res.first->second.bgra ? &res.first->second : nullptr;
 }
 
-static ID2D1Bitmap* EnsureD2DBitmap(ID2D1DCRenderTarget* rt, IconEntry* entry, bool isFlyout) {
+static ID2D1Bitmap* EnsureD2DBitmap(ID2D1DCRenderTarget* rt, IconEntry* entry) {
     if (!rt || !entry || !entry->bgra) return nullptr;
-    ID2D1Bitmap*& slot = isFlyout ? entry->flyoutBmp : entry->mixerBmp;
-    if (slot) return slot;
+    if (entry->flyoutBmp) return entry->flyoutBmp;
     D2D1_BITMAP_PROPERTIES bp = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-    rt->CreateBitmap(D2D1::SizeU((UINT32)entry->w, (UINT32)entry->h), entry->bgra, (UINT32)entry->w * 4, &bp, &slot);
-    return slot;
+    rt->CreateBitmap(D2D1::SizeU((UINT32)entry->w, (UINT32)entry->h), entry->bgra, (UINT32)entry->w * 4, &bp, &entry->flyoutBmp);
+    return entry->flyoutBmp;
 }
 
 // Tray icon creation (zero handle leaks!)
@@ -651,7 +630,7 @@ int UiIsCursorOverTray() {
 
 bool UiHandleTrayMsg(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     if (msg == WM_TIMER) {
-        if (wParam == TIMER_TICK && g_tickActive && !g_menuOpen && (g_flyoutVisible || g_mixerVisible)) {
+        if (wParam == TIMER_TICK && g_tickActive && !g_menuOpen && g_flyoutVisible) {
             EtmEvent ev = {};
             ev.kind = ETM_EV_TICK;
             PushEvent(ev);
@@ -817,7 +796,7 @@ static LRESULT CALLBACK LowLevelWheelProc(int nCode, WPARAM wParam, LPARAM lPara
     if (nCode >= 0 && wParam == WM_MOUSEWHEEL) {
         const MSLLHOOKSTRUCT* ms = (const MSLLHOOKSTRUCT*)lParam;
         short delta = (short)HIWORD(ms->mouseData);
-        if (delta != 0 && !g_flyoutVisible && !g_mixerVisible && !g_settingsVisible) {
+        if (delta != 0 && !g_flyoutVisible && !g_settingsVisible) {
             EtmEvent ev = {};
             ev.kind = ETM_EV_GLOBAL_WHEEL;
             ev.arg0 = (int32_t)delta;
@@ -1059,7 +1038,7 @@ void UiFlyoutShow(int wDip, int hDip, int darkMode, int backdropMode) {
 void UiFlyoutHide() {
     if (g_flyoutHwnd) ShowWindow(g_flyoutHwnd, SW_HIDE);
     g_flyoutVisible = false;
-    if (!g_mixerVisible) UiSetTickActive(0);
+    UiSetTickActive(0);
 }
 
 int UiFlyoutIsVisible() {
@@ -1184,7 +1163,7 @@ void UiFlyoutPresent(const EtmDrawCmd* cmds, int cmdCount, const char* strPool, 
                     key.assign(strPool + c.text_offset, (size_t)c.text_len);
                 }
                 IconEntry* ie = (c.flags == 1) ? nullptr : GetOrLoadAppIcon(c.icon_pid, key);
-                ID2D1Bitmap* bmp = EnsureD2DBitmap(g_flyoutRt, ie, true);
+                ID2D1Bitmap* bmp = EnsureD2DBitmap(g_flyoutRt, ie);
                 if (bmp) {
                     g_flyoutRt->DrawBitmap(bmp, D2D1::RectF(c.x, c.y, c.x + c.w, c.y + c.h));
                 } else {
@@ -1212,12 +1191,12 @@ void UiFlyoutPresent(const EtmDrawCmd* cmds, int cmdCount, const char* strPool, 
 
     HRESULT hr = g_flyoutRt->EndDraw();
     if (hr == D2DERR_RECREATE_TARGET) {
-        ClearIconTargetBitmaps(true, false);
+        ClearIconTargetBitmaps();
         g_flyoutRt->Release(); g_flyoutRt = nullptr;
     }
 
     if (g_flyoutVisible && !g_headless) {
-        // Resize/re-anchor AFTER finishing the new frame so stretching to Mixer has zero stale flash!
+        // Resize/re-anchor AFTER finishing the new frame so expanding avoids stale flashes
         if (sizeChanged) {
             PositionFlyoutWindow(g_flyoutHwnd, pw, ph);
         }
@@ -1251,347 +1230,6 @@ int UiFlyoutSaveBmp(const char* pathUtf8) {
     fwrite(g_flyoutBits, 1, dataSz, f);
     fclose(f);
     return 0;
-}
-
-// =========================================================================
-// Full Side-by-Side Mixer Window (D2D/DWrite Software Rendered)
-// =========================================================================
-struct MixerColGeom {
-    int devIdx;
-    float x, w;
-    float masterTop, masterBot;
-};
-static std::vector<MixerColGeom> g_mixerCols;
-static float g_mixerMaxScrollX = 0.0f;
-static float g_mixerLastViewW = 1180.0f;
-
-static void ClampMixerScroll(float viewW) {
-    int devCount = 0;
-    for (const auto& r : g_mixerRows) if (r.is_device) devCount++;
-    float colW = 272.0f, gap = 12.0f;
-    float totalW = (devCount > 0) ? (40.0f + devCount * colW + (devCount - 1) * gap) : 0.0f;
-    g_mixerMaxScrollX = std::max(0.0f, totalW - viewW);
-    g_mixerLastViewW = viewW;
-    if (g_mixerScrollX < 0) g_mixerScrollX = 0;
-    if ((float)g_mixerScrollX > g_mixerMaxScrollX) g_mixerScrollX = (int)std::ceil(g_mixerMaxScrollX);
-}
-
-static void RenderMixer() {
-    if (!g_mixerHwnd || !g_mixerVisible) return;
-    RECT cr = {};
-    GetClientRect(g_mixerHwnd, &cr);
-    int pw = cr.right - cr.left;
-    int ph = cr.bottom - cr.top;
-    if (pw < 10 || ph < 10) return;
-    float sc = (float)GetDpiForWindow(g_mixerHwnd) / 96.0f;
-    if (sc < 1.0f) sc = 1.0f;
-    if (!EnsureDibSurface(g_mixerHwnd, pw, ph, g_mixerMemDc, g_mixerDib, g_mixerOldBmp, nullptr, g_mixerPixW, g_mixerPixH, g_mixerRt, false)) return;
-
-    float W = pw / sc, H = ph / sc;
-    ClampMixerScroll(W);
-    // Unslopped Graphite Studio Console ramp
-    uint32_t bg = g_mixerDark ? 0xFF141415 : 0xFFF6F6F7;
-    uint32_t card = g_mixerDark ? 0xFF19191B : 0xFFFFFFFF;
-    uint32_t hairline = g_mixerDark ? 0x14EDEDED : 0x14171717;
-    uint32_t fg = g_mixerDark ? 0xFFEDEDED : 0xFF171717;
-    uint32_t dim = g_mixerDark ? 0xFFA1A1A6 : 0xFF525252;
-    uint32_t muted = g_mixerDark ? 0xFF7D7D84 : 0xFF737373;
-    uint32_t track = g_mixerDark ? 0xFF2D2D31 : 0xFFE1E1E5;
-    uint32_t detent = g_mixerDark ? 0x24EDEDED : 0x1F171717;
-    uint32_t faderMaster = g_mixerDark ? 0xFFEDEDED : 0xFF171717;
-    uint32_t faderApp = g_mixerDark ? 0xFFB5B5BC : 0xFF4B4B52;
-    uint32_t signal = g_mixerDark ? 0xFF4CC38A : 0xFF16A34A;
-    uint32_t danger = g_mixerDark ? 0xFFE5484D : 0xFFDC2626;
-    uint32_t warn = g_mixerDark ? 0xFFD9A036 : 0xFFB47B14;
-
-    RECT brc = { 0, 0, pw, ph };
-    g_mixerRt->BindDC(g_mixerMemDc, &brc);
-    g_mixerRt->BeginDraw();
-    g_mixerRt->SetTransform(D2D1::Matrix3x2F::Scale(sc, sc));
-    g_mixerRt->Clear(ArgbToColor(bg));
-
-    ID2D1SolidColorBrush* br = nullptr;
-    g_mixerRt->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 1), &br);
-    g_mixerCols.clear();
-
-    if (br) {
-        DrawDWriteText(g_mixerRt, br, g_mixerIsRu ? L"Микшер громкости" : L"Volume mixer", D2D1::RectF(24, 16, W - 24, 40), 20, ETM_TXT_SEMIBOLD, fg);
-        DrawDWriteText(g_mixerRt, br, g_mixerIsRu ? L"Колёсико — уровень · иконка — mute · двойной клик — по умолчанию" : L"Scroll for level · click icon to mute · double-click header for default", D2D1::RectF(24, 40, W - 24, 60), 12, 0, muted);
-
-        g_mixerRt->PushAxisAlignedClip(D2D1::RectF(0, 68, W, H - 12), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-
-        std::vector<int> devList;
-        for (const auto& r : g_mixerRows) {
-            if (r.is_device) devList.push_back(r.dev_idx);
-        }
-        float colW = 272.0f;
-        float gap = 12.0f;
-        float cardBot = (g_mixerMaxScrollX > 0.5f) ? (H - 28.0f) : (H - 20.0f);
-        float x = 24.0f - (float)g_mixerScrollX;
-        for (int di : devList) {
-            const EtmMixerRow* devRow = nullptr;
-            std::vector<const EtmMixerRow*> apps;
-            for (const auto& r : g_mixerRows) {
-                if (r.is_device && r.dev_idx == di) devRow = &r;
-                else if (!r.is_device && r.dev_idx == di) apps.push_back(&r);
-            }
-            if (!devRow) continue;
-            MixerColGeom cg = { di, x, colW, 72.0f, 160.0f };
-            g_mixerCols.push_back(cg);
-
-            D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(D2D1::RectF(x, 72, x + colW, cardBot), 12, 12);
-            br->SetColor(ArgbToColor(card)); g_mixerRt->FillRoundedRectangle(&rr, br);
-            br->SetColor(ArgbToColor(hairline)); g_mixerRt->DrawRoundedRectangle(&rr, br, 1.0f);
-
-            // Sentence-case quiet role label + small signal dot when default
-            const wchar_t* tag = devRow->flow == 1 ? (g_mixerIsRu ? L"Микрофон" : L"Input") : (g_mixerIsRu ? L"Вывод" : L"Output");
-            DrawDWriteText(g_mixerRt, br, tag, D2D1::RectF(x + 16, 84, x + 120, 100), 11, 0, muted);
-            if (devRow->is_default) {
-                D2D1_ELLIPSE dot = D2D1::Ellipse(D2D1::Point2F(x + colW - 22, 92), 3.5f, 3.5f);
-                br->SetColor(ArgbToColor(signal)); g_mixerRt->FillEllipse(&dot, br);
-            } else {
-                DrawDWriteText(g_mixerRt, br, L"\xE734", D2D1::RectF(x + colW - 32, 82, x + colW - 12, 102), 12, ETM_TXT_GLYPH | ETM_TXT_CENTER | ETM_TXT_VCENTER, muted);
-            }
-
-            std::wstring dTitle = Utf8ToWide(devRow->title);
-            DrawDWriteText(g_mixerRt, br, dTitle, D2D1::RectF(x + 16, 100, x + colW - 16, 120), 13.0f, ETM_TXT_SEMIBOLD | ETM_TXT_ELLIPSIS, fg);
-
-            const wchar_t* mGlyph = devRow->is_muted ? L"\xE74F" : (devRow->flow == 1 ? L"\xE720" : L"\xE767");
-            DrawDWriteText(g_mixerRt, br, mGlyph, D2D1::RectF(x + 12, 124, x + 40, 152), 16, ETM_TXT_GLYPH | ETM_TXT_CENTER | ETM_TXT_VCENTER, devRow->is_muted ? danger : dim);
-            float sx = x + 48, sw = colW - 108, sy = 136;
-            // Calibrated scale detents
-            br->SetColor(ArgbToColor(detent));
-            g_mixerRt->DrawLine(D2D1::Point2F(sx + sw * 0.25f, sy - 3), D2D1::Point2F(sx + sw * 0.25f, sy - 1), br, 1.0f);
-            g_mixerRt->DrawLine(D2D1::Point2F(sx + sw * 0.50f, sy - 4), D2D1::Point2F(sx + sw * 0.50f, sy - 1), br, 1.0f);
-            g_mixerRt->DrawLine(D2D1::Point2F(sx + sw * 0.75f, sy - 3), D2D1::Point2F(sx + sw * 0.75f, sy - 1), br, 1.0f);
-
-            D2D1_ROUNDED_RECT tr = D2D1::RoundedRect(D2D1::RectF(sx, sy, sx + sw, sy + 4), 2, 2);
-            br->SetColor(ArgbToColor(track)); g_mixerRt->FillRoundedRectangle(&tr, br);
-            float fv = std::max(0.0f, std::min(1.0f, devRow->display_vol));
-            if (fv > 0.0f) {
-                D2D1_ROUNDED_RECT fr = D2D1::RoundedRect(D2D1::RectF(sx, sy, sx + sw * fv, sy + 4), 2, 2);
-                br->SetColor(ArgbToColor(devRow->is_muted ? muted : faderMaster)); g_mixerRt->FillRoundedRectangle(&fr, br);
-            }
-            if (g_mixerShowPeaks) {
-                float pk = std::max(devRow->peak_l, devRow->peak_r);
-                D2D1_ROUNDED_RECT prbg = D2D1::RoundedRect(D2D1::RectF(sx, sy + 8, sx + sw, sy + 10), 1, 1);
-                br->SetColor(ArgbToColor(track)); g_mixerRt->FillRoundedRectangle(&prbg, br);
-                if (pk > 0.004f) {
-                    D2D1_ROUNDED_RECT pr = D2D1::RoundedRect(D2D1::RectF(sx, sy + 8, sx + sw * std::min(1.0f, pk), sy + 10), 1, 1);
-                    br->SetColor(ArgbToColor(pk > 0.90f ? danger : (pk > 0.70f ? warn : signal))); g_mixerRt->FillRoundedRectangle(&pr, br);
-                }
-            }
-            D2D1_ELLIPSE th = D2D1::Ellipse(D2D1::Point2F(sx + sw * fv, sy + 2), 5.5f, 5.5f);
-            br->SetColor(ArgbToColor(devRow->is_muted ? muted : faderMaster)); g_mixerRt->FillEllipse(&th, br);
-            br->SetColor(ArgbToColor(card)); g_mixerRt->DrawEllipse(&th, br, 1.5f);
-            wchar_t vbuf[16]; swprintf_s(vbuf, L"%d", (int)std::round(fv * 100.0f));
-            DrawDWriteText(g_mixerRt, br, vbuf, D2D1::RectF(x + colW - 52, 124, x + colW - 16, 152), 13, ETM_TXT_MONO | ETM_TXT_RIGHT | ETM_TXT_VCENTER, devRow->is_muted ? danger : fg);
-
-            br->SetColor(ArgbToColor(hairline));
-            g_mixerRt->DrawLine(D2D1::Point2F(x + 12, 164), D2D1::Point2F(x + colW - 12, 164), br, 1.0f);
-
-            float ay = 172.0f;
-            for (const auto* a : apps) {
-                if (ay + 52 > cardBot - 4) break;
-                IconEntry* ie = a->is_system_sounds ? nullptr : GetOrLoadAppIcon(a->pid, a->icon_key);
-                ID2D1Bitmap* ib = EnsureD2DBitmap(g_mixerRt, ie, false);
-                if (ib) g_mixerRt->DrawBitmap(ib, D2D1::RectF(x + 16, ay + 12, x + 40, ay + 36));
-                else DrawDWriteText(g_mixerRt, br, a->is_system_sounds ? L"\xEA8F" : L"\xE8D6", D2D1::RectF(x + 16, ay + 12, x + 40, ay + 36), 16, ETM_TXT_GLYPH | ETM_TXT_CENTER | ETM_TXT_VCENTER, a->is_muted ? danger : dim);
-
-                std::wstring at = Utf8ToWide(a->title);
-                DrawDWriteText(g_mixerRt, br, at, D2D1::RectF(x + 48, ay + 4, x + colW - 56, ay + 24), 12.0f, ETM_TXT_ELLIPSIS | ETM_TXT_VCENTER | (a->is_active ? ETM_TXT_SEMIBOLD : 0), a->is_active ? fg : dim);
-                wchar_t av[16]; swprintf_s(av, L"%d", (int)std::round(a->display_vol * 100.0f));
-                DrawDWriteText(g_mixerRt, br, av, D2D1::RectF(x + colW - 52, ay + 4, x + colW - 16, ay + 24), 11, ETM_TXT_MONO | ETM_TXT_RIGHT | ETM_TXT_VCENTER, a->is_muted ? danger : muted);
-
-                float asx = x + 48, asw = colW - 64, asy = ay + 30;
-                br->SetColor(ArgbToColor(detent));
-                g_mixerRt->DrawLine(D2D1::Point2F(asx + asw * 0.25f, asy - 3), D2D1::Point2F(asx + asw * 0.25f, asy - 1), br, 1.0f);
-                g_mixerRt->DrawLine(D2D1::Point2F(asx + asw * 0.50f, asy - 4), D2D1::Point2F(asx + asw * 0.50f, asy - 1), br, 1.0f);
-                g_mixerRt->DrawLine(D2D1::Point2F(asx + asw * 0.75f, asy - 3), D2D1::Point2F(asx + asw * 0.75f, asy - 1), br, 1.0f);
-
-                D2D1_ROUNDED_RECT atr = D2D1::RoundedRect(D2D1::RectF(asx, asy, asx + asw, asy + 4), 2, 2);
-                br->SetColor(ArgbToColor(track)); g_mixerRt->FillRoundedRectangle(&atr, br);
-                float afv = std::max(0.0f, std::min(1.0f, a->display_vol));
-                if (afv > 0.0f) {
-                    D2D1_ROUNDED_RECT afr = D2D1::RoundedRect(D2D1::RectF(asx, asy, asx + asw * afv, asy + 4), 2, 2);
-                    br->SetColor(ArgbToColor(a->is_muted ? muted : faderApp)); g_mixerRt->FillRoundedRectangle(&afr, br);
-                }
-                if (g_mixerShowPeaks) {
-                    float apk = std::max(a->peak_l, a->peak_r);
-                    D2D1_ROUNDED_RECT apbg = D2D1::RoundedRect(D2D1::RectF(asx, asy + 8, asx + asw, asy + 10), 1, 1);
-                    br->SetColor(ArgbToColor(track)); g_mixerRt->FillRoundedRectangle(&apbg, br);
-                    if (apk > 0.004f) {
-                        D2D1_ROUNDED_RECT apr = D2D1::RoundedRect(D2D1::RectF(asx, asy + 8, asx + asw * std::min(1.0f, apk), asy + 10), 1, 1);
-                        br->SetColor(ArgbToColor(apk > 0.90f ? danger : (apk > 0.70f ? warn : signal))); g_mixerRt->FillRoundedRectangle(&apr, br);
-                    }
-                }
-                D2D1_ELLIPSE ath = D2D1::Ellipse(D2D1::Point2F(asx + asw * afv, asy + 2), 5, 5);
-                br->SetColor(ArgbToColor(a->is_muted ? muted : faderApp)); g_mixerRt->FillEllipse(&ath, br);
-                br->SetColor(ArgbToColor(card)); g_mixerRt->DrawEllipse(&ath, br, 1.2f);
-                ay += 52.0f;
-            }
-            x += colW + gap;
-        }
-        g_mixerRt->PopAxisAlignedClip();
-
-        if (g_mixerMaxScrollX > 0.5f) {
-            float totalW = W + g_mixerMaxScrollX;
-            float trackW = W - 48.0f;
-            float thumbW = std::max(48.0f, trackW * (W / totalW));
-            float thumbX = 24.0f + (trackW - thumbW) * ((float)g_mixerScrollX / g_mixerMaxScrollX);
-            D2D1_ROUNDED_RECT sb = D2D1::RoundedRect(D2D1::RectF(thumbX, H - 14.0f, thumbX + thumbW, H - 10.0f), 2.0f, 2.0f);
-            br->SetColor(ArgbToColor(muted));
-            g_mixerRt->FillRoundedRectangle(&sb, br);
-        }
-        br->Release();
-    }
-    if (g_mixerRt->EndDraw() == D2DERR_RECREATE_TARGET) {
-        ClearIconTargetBitmaps(false, true);
-        g_mixerRt->Release(); g_mixerRt = nullptr;
-    }
-    HDC dst = GetDC(g_mixerHwnd);
-    if (dst) { BitBlt(dst, 0, 0, pw, ph, g_mixerMemDc, 0, 0, SRCCOPY); ReleaseDC(g_mixerHwnd, dst); }
-}
-
-static void HandleMixerPointer(float mx, float my, int kind, int wheelDelta) {
-    for (const auto& cg : g_mixerCols) {
-        if (mx < cg.x || mx > cg.x + cg.w) continue;
-        // Find device row
-        int dRowIdx = -1;
-        std::vector<int> appRows;
-        for (int i = 0; i < (int)g_mixerRows.size(); i++) {
-            if (g_mixerRows[i].is_device && g_mixerRows[i].dev_idx == cg.devIdx) dRowIdx = i;
-            else if (!g_mixerRows[i].is_device && g_mixerRows[i].dev_idx == cg.devIdx) appRows.push_back(i);
-        }
-        if (dRowIdx < 0) continue;
-        const auto& d = g_mixerRows[dRowIdx];
-        if (my >= 74 && my <= 106 && mx >= cg.x + cg.w - 38 && kind == 1) {
-            EtmEvent ev = { ETM_EV_MIXER_ACTION, 3, d.dev_idx, -1, 0, 0, 0, 0 }; // set default
-            PushEvent(ev); return;
-        }
-        if (my >= 118 && my <= 156) {
-            if (kind == 1 && mx < cg.x + 42) {
-                EtmEvent ev = { ETM_EV_MIXER_ACTION, 2, d.dev_idx, -1, 0, 0, 0, 0 }; // toggle mute
-                PushEvent(ev); return;
-            }
-            if ((kind == 1 || (kind == 0 && g_mixerDragRow == dRowIdx)) && mx >= cg.x + 42) {
-                float nv = (mx - (cg.x + 46)) / (cg.w - 102);
-                nv = std::max(0.0f, std::min(1.0f, nv));
-                g_mixerDragRow = dRowIdx;
-                EtmEvent ev = { ETM_EV_MIXER_ACTION, 1, d.dev_idx, -1, 0, 0, nv, 0 };
-                PushEvent(ev); return;
-            }
-            if (kind == 5) {
-                float nv = std::max(0.0f, std::min(1.0f, d.display_vol + (wheelDelta > 0 ? 0.02f : -0.02f)));
-                EtmEvent ev = { ETM_EV_MIXER_ACTION, 1, d.dev_idx, -1, 0, 0, nv, 0 };
-                PushEvent(ev); return;
-            }
-        }
-        float ay = 170.0f;
-        for (int ri : appRows) {
-            const auto& a = g_mixerRows[ri];
-            if (my >= ay && my <= ay + 48) {
-                if (kind == 1 && mx < cg.x + 40) {
-                    EtmEvent ev = { ETM_EV_MIXER_ACTION, 2, a.dev_idx, a.sess_idx, 0, 0, 0, 0 };
-                    PushEvent(ev); return;
-                }
-                if ((kind == 1 || (kind == 0 && g_mixerDragRow == ri)) && mx >= cg.x + 40) {
-                    float nv = std::max(0.0f, std::min(1.0f, (mx - (cg.x + 44)) / (cg.w - 60)));
-                    g_mixerDragRow = ri;
-                    EtmEvent ev = { ETM_EV_MIXER_ACTION, 1, a.dev_idx, a.sess_idx, 0, 0, nv, 0 };
-                    PushEvent(ev); return;
-                }
-                if (kind == 5) {
-                    float nv = std::max(0.0f, std::min(1.0f, a.display_vol + (wheelDelta > 0 ? 0.02f : -0.02f)));
-                    EtmEvent ev = { ETM_EV_MIXER_ACTION, 1, a.dev_idx, a.sess_idx, 0, 0, nv, 0 };
-                    PushEvent(ev); return;
-                }
-            }
-            ay += 50.0f;
-        }
-    }
-    if (kind == 5 && g_mixerMaxScrollX > 0.5f) {
-        g_mixerScrollX -= (wheelDelta > 0 ? 56 : -56);
-        ClampMixerScroll(g_mixerLastViewW);
-        RenderMixer();
-    }
-}
-
-static LRESULT CALLBACK MixerWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-    float sc = (float)GetDpiForWindow(hWnd) / 96.0f; if (sc < 1.0f) sc = 1.0f;
-    switch (msg) {
-    case WM_PAINT: {
-        PAINTSTRUCT ps; BeginPaint(hWnd, &ps); RenderMixer(); EndPaint(hWnd, &ps); return 0;
-    }
-    case WM_ERASEBKGND: return 1;
-    case WM_SIZE: RenderMixer(); return 0;
-    case WM_LBUTTONDBLCLK: {
-        float mx = GET_X_LPARAM(lParam) / sc, my = GET_Y_LPARAM(lParam) / sc;
-        for (const auto& cg : g_mixerCols) {
-            if (mx >= cg.x && mx <= cg.x + cg.w && my >= 74 && my <= 122) {
-                EtmEvent ev = { ETM_EV_MIXER_ACTION, 3, cg.devIdx, -1, 0, 0, 0, 0 };
-                PushEvent(ev);
-                return 0;
-            }
-        }
-        return 0;
-    }
-    case WM_LBUTTONDOWN: SetCapture(hWnd); HandleMixerPointer(GET_X_LPARAM(lParam) / sc, GET_Y_LPARAM(lParam) / sc, 1, 0); return 0;
-    case WM_MOUSEMOVE: if (g_mixerDragRow >= 0) HandleMixerPointer(GET_X_LPARAM(lParam) / sc, GET_Y_LPARAM(lParam) / sc, 0, 0); return 0;
-    case WM_LBUTTONUP: g_mixerDragRow = -1; ReleaseCapture(); return 0;
-    case WM_MOUSEWHEEL: {
-        POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) }; ScreenToClient(hWnd, &pt);
-        HandleMixerPointer(pt.x / sc, pt.y / sc, 5, GET_WHEEL_DELTA_WPARAM(wParam));
-        return 0;
-    }
-    case WM_CLOSE: {
-        UiMixerHide();
-        EtmEvent ev = {}; ev.kind = ETM_EV_MIXER_CLOSE; PushEvent(ev);
-        return 0;
-    }
-    }
-    return DefWindowProcW(hWnd, msg, wParam, lParam);
-}
-
-void UiMixerShowOrToggle(int darkMode, int isRu) {
-    if (g_headless) return;
-    if (g_mixerVisible) { UiMixerHide(); return; }
-    g_mixerDark = darkMode; g_mixerIsRu = isRu;
-    if (!g_mixerHwnd) {
-        WNDCLASSEXW wc = { sizeof(wc) };
-        wc.style = CS_DBLCLKS;
-        wc.lpfnWndProc = MixerWndProc; wc.hInstance = g_hInst;
-        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-        wc.lpszClassName = L"EarTrumpetMojoMixer";
-        RegisterClassExW(&wc);
-        float sc = UiGetTaskbarDpiScale();
-        g_mixerHwnd = CreateWindowExW(0, wc.lpszClassName,
-            isRu ? L"EarTrumpet Mojo — Микшер громкости" : L"EarTrumpet Mojo — Volume Mixer",
-            WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
-            (int)(1180 * sc), (int)(540 * sc), nullptr, nullptr, g_hInst, nullptr);
-    }
-    g_mixerScrollX = 0;
-    BOOL dark = darkMode ? TRUE : FALSE;
-    DwmSetWindowAttribute(g_mixerHwnd, 20, &dark, sizeof(dark));
-    g_mixerVisible = true;
-    ShowWindow(g_mixerHwnd, SW_SHOW);
-    SetForegroundWindow(g_mixerHwnd);
-    RenderMixer();
-}
-
-void UiMixerHide() {
-    if (g_mixerHwnd) ShowWindow(g_mixerHwnd, SW_HIDE);
-    g_mixerVisible = false;
-    g_mixerDragRow = -1;
-    if (!g_flyoutVisible) UiSetTickActive(0);
-}
-
-int UiMixerIsVisible() { return g_mixerVisible ? 1 : 0; }
-
-void UiMixerUpdate(const EtmMixerRow* rows, int rowCount, int darkMode, int isRu, int showPeaks, uint32_t accentArgb) {
-    g_mixerDark = darkMode; g_mixerIsRu = isRu; g_mixerShowPeaks = showPeaks; g_mixerAccent = accentArgb;
-    g_mixerRows.assign(rows, rows + std::max(0, rowCount));
-    if (g_mixerVisible) RenderMixer();
 }
 
 // =========================================================================
@@ -1712,9 +1350,9 @@ static void RenderSettings() {
         y += 16;
         DrawDWriteText(g_settingsRt, br, ru ? L"Горячие клавиши" : L"Hotkeys", D2D1::RectF(24, y, W - 24, y + 20), 12.5f, ETM_TXT_SEMIBOLD, fg);
         y += 24;
-        const wchar_t* hkNamesRu[9] = { L"Открыть Flyout", L"Открыть Микшер", L"Открыть Настройки", L"Mute вывод", L"Mute микрофон", L"Громкость +", L"Громкость −", L"Абс. громкость +", L"Абс. громкость −" };
-        const wchar_t* hkNamesEn[9] = { L"Toggle Flyout", L"Toggle Mixer", L"Open Settings", L"Mute Output", L"Mute Microphone", L"Volume Up", L"Volume Down", L"Absolute Vol +", L"Absolute Vol −" };
-        for (int i = 0; i < 9; i++) {
+        const wchar_t* hkNamesRu[8] = { L"Открыть Flyout", L"Открыть Настройки", L"Mute вывод", L"Mute микрофон", L"Громкость +", L"Громкость −", L"Абс. громкость +", L"Абс. громкость −" };
+        const wchar_t* hkNamesEn[8] = { L"Toggle Flyout", L"Open Settings", L"Mute Output", L"Mute Microphone", L"Volume Up", L"Volume Down", L"Absolute Vol +", L"Absolute Vol −" };
+        for (int i = 0; i < 8; i++) {
             int hkId = i + 1;
             D2D1_ROUNDED_RECT cr2 = D2D1::RoundedRect(D2D1::RectF(24, y, W - 24, y + 36), 8, 8);
             br->SetColor(ArgbToColor(card)); g_settingsRt->FillRoundedRectangle(&cr2, br);
@@ -1890,13 +1528,10 @@ void UiShutdown() {
     for (auto& kv : g_fmtCache) kv.second->Release();
     g_fmtCache.clear();
     if (g_flyoutRt) { g_flyoutRt->Release(); g_flyoutRt = nullptr; }
-    if (g_mixerRt) { g_mixerRt->Release(); g_mixerRt = nullptr; }
     if (g_settingsRt) { g_settingsRt->Release(); g_settingsRt = nullptr; }
     if (g_flyoutMemDc) { if (g_flyoutOldBmp) SelectObject(g_flyoutMemDc, g_flyoutOldBmp); if (g_flyoutDib) DeleteObject(g_flyoutDib); DeleteDC(g_flyoutMemDc); g_flyoutMemDc = nullptr; }
-    if (g_mixerMemDc) { if (g_mixerOldBmp) SelectObject(g_mixerMemDc, g_mixerOldBmp); if (g_mixerDib) DeleteObject(g_mixerDib); DeleteDC(g_mixerMemDc); g_mixerMemDc = nullptr; }
     if (g_settingsMemDc) { if (g_settingsOldBmp) SelectObject(g_settingsMemDc, g_settingsOldBmp); if (g_settingsDib) DeleteObject(g_settingsDib); DeleteDC(g_settingsMemDc); g_settingsMemDc = nullptr; }
     if (g_flyoutHwnd) { DestroyWindow(g_flyoutHwnd); g_flyoutHwnd = nullptr; }
-    if (g_mixerHwnd) { DestroyWindow(g_mixerHwnd); g_mixerHwnd = nullptr; }
     if (g_settingsHwnd) { DestroyWindow(g_settingsHwnd); g_settingsHwnd = nullptr; }
     if (g_dw) { g_dw->Release(); g_dw = nullptr; }
     if (g_d2d) { g_d2d->Release(); g_d2d = nullptr; }

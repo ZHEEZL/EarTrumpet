@@ -165,8 +165,8 @@ struct AppConfig(Copyable, Movable):
     var show_hidden: Bool
     var is_expanded: Bool
     var active_tab: Int32
-    var hk_vk: Array[Int32, 9]
-    var hk_mods: Array[Int32, 9]
+    var hk_vk: Array[Int32, 8]
+    var hk_mods: Array[Int32, 8]
     var rules: List[AppRule]
 
     def __init__(out self):
@@ -182,8 +182,8 @@ struct AppConfig(Copyable, Movable):
         self.show_hidden = False
         self.is_expanded = False
         self.active_tab = 0
-        self.hk_vk = Array[Int32, 9](fill=0)
-        self.hk_mods = Array[Int32, 9](fill=0)
+        self.hk_vk = Array[Int32, 8](fill=0)
+        self.hk_mods = Array[Int32, 8](fill=0)
         self.rules = List[AppRule]()
 
     def find_rule(self, key: String) -> Int:
@@ -248,7 +248,7 @@ struct AppConfig(Copyable, Movable):
         out += "show_hidden=" + String(1 if self.show_hidden else 0) + "\n"
         out += "is_expanded=" + String(1 if self.is_expanded else 0) + "\n"
         out += "active_tab=" + String(self.active_tab) + "\n"
-        for i in range(9):
+        for i in range(8):
             out += "hk_" + String(i) + "=" + String(self.hk_vk[i]) + "," + String(self.hk_mods[i]) + "\n"
         for i in range(len(self.rules)):
             var r = self.rules[i].copy()
@@ -332,7 +332,7 @@ struct AppConfig(Copyable, Movable):
                     if not rule.is_empty():
                         self.rules.append(rule^)
             else:
-                for hi in range(9):
+                for hi in range(8):
                     if k == ("hk_" + String(hi)):
                         var pair = _split_char(v, 44)  # ','
                         if len(pair) >= 2:

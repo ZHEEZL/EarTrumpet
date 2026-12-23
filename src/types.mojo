@@ -17,15 +17,12 @@ comptime ETM_EV_FLYOUT_DEACTIVATE: Int32 = 12
 comptime ETM_EV_MENU_CMD: Int32 = 13
 comptime ETM_EV_TICK: Int32 = 14
 comptime ETM_EV_GLOBAL_WHEEL: Int32 = 15
-comptime ETM_EV_MIXER_CLOSE: Int32 = 16
 comptime ETM_EV_SETTINGS_CHANGED: Int32 = 17
 comptime ETM_EV_SETTINGS_HOTKEY: Int32 = 18
-comptime ETM_EV_MIXER_ACTION: Int32 = 19
 comptime ETM_EV_TASKBAR_CREATED: Int32 = 20
 comptime ETM_EV_RULE_DELETE: Int32 = 21
 comptime ETM_EV_SETTINGS_ACTION: Int32 = 22
 comptime ETM_EV_OPEN_SETTINGS: Int32 = 23
-comptime ETM_EV_OPEN_MIXER: Int32 = 24
 comptime ETM_EV_TRAY_HOVER: Int32 = 25
 
 # Pointer sub-kinds
@@ -63,19 +60,17 @@ comptime ETM_TXT_MONO: Int32 = 256
 
 # Hotkey IDs (1-indexed)
 comptime ETM_HK_FLYOUT: Int32 = 1
-comptime ETM_HK_MIXER: Int32 = 2
-comptime ETM_HK_SETTINGS: Int32 = 3
-comptime ETM_HK_MASTER_MUTE: Int32 = 4
-comptime ETM_HK_MIC_MUTE: Int32 = 5
-comptime ETM_HK_VOL_UP: Int32 = 6
-comptime ETM_HK_VOL_DOWN: Int32 = 7
-comptime ETM_HK_ABS_VOL_UP: Int32 = 8
-comptime ETM_HK_ABS_VOL_DOWN: Int32 = 9
+comptime ETM_HK_SETTINGS: Int32 = 2
+comptime ETM_HK_MASTER_MUTE: Int32 = 3
+comptime ETM_HK_MIC_MUTE: Int32 = 4
+comptime ETM_HK_VOL_UP: Int32 = 5
+comptime ETM_HK_VOL_DOWN: Int32 = 6
+comptime ETM_HK_ABS_VOL_UP: Int32 = 7
+comptime ETM_HK_ABS_VOL_DOWN: Int32 = 8
 
 # Menu command IDs
 comptime ETM_MCMD_SET_DEFAULT_DEV: Int32 = 100
 comptime ETM_MCMD_SET_COMM_DEV: Int32 = 101
-comptime ETM_MCMD_OPEN_MIXER: Int32 = 200
 comptime ETM_MCMD_OPEN_SETTINGS: Int32 = 201
 comptime ETM_MCMD_EXIT: Int32 = 202
 comptime ETM_MCMD_LEGACY_MIXER: Int32 = 203
@@ -277,8 +272,8 @@ struct EtmSettingsSnapshot(Copyable, Movable):
     var is_expanded: Int32
     var autostart: Int32
     var active_tab: Int32
-    var hk_vk: Array[Int32, 9]
-    var hk_mods: Array[Int32, 9]
+    var hk_vk: Array[Int32, 8]
+    var hk_mods: Array[Int32, 8]
     var rule_count: Int32
     var version_label: Int32
     var readout_mode: Int32
@@ -296,8 +291,8 @@ struct EtmSettingsSnapshot(Copyable, Movable):
         self.is_expanded = 0
         self.autostart = 0
         self.active_tab = 0
-        self.hk_vk = Array[Int32, 9](fill=0)
-        self.hk_mods = Array[Int32, 9](fill=0)
+        self.hk_vk = Array[Int32, 8](fill=0)
+        self.hk_mods = Array[Int32, 8](fill=0)
         self.rule_count = 0
         self.version_label = 1
         self.readout_mode = 0
@@ -310,47 +305,6 @@ struct EtmRuleDisplay(Copyable, Movable):
     def __init__(out self):
         self.label = Array[UInt8, 128](fill=0)
         self.detail = Array[UInt8, 256](fill=0)
-
-
-struct EtmMixerRow(Copyable, Movable):
-    var is_device: Int32
-    var dev_idx: Int32
-    var sess_idx: Int32
-    var is_muted: Int32
-    var is_default: Int32
-    var is_active: Int32
-    var is_pinned: Int32
-    var is_system_sounds: Int32
-    var flow: Int32
-    var pid: UInt32
-    var display_vol: Float32
-    var peak_l: Float32
-    var peak_r: Float32
-    var hold_l: Float32
-    var hold_r: Float32
-    var title: Array[UInt8, 192]
-    var subtitle: Array[UInt8, 192]
-    var icon_key: Array[UInt8, 256]
-
-    def __init__(out self):
-        self.is_device = 0
-        self.dev_idx = 0
-        self.sess_idx = 0
-        self.is_muted = 0
-        self.is_default = 0
-        self.is_active = 0
-        self.is_pinned = 0
-        self.is_system_sounds = 0
-        self.flow = 0
-        self.pid = 0
-        self.display_vol = 0.0
-        self.peak_l = 0.0
-        self.peak_r = 0.0
-        self.hold_l = 0.0
-        self.hold_r = 0.0
-        self.title = Array[UInt8, 192](fill=0)
-        self.subtitle = Array[UInt8, 192](fill=0)
-        self.icon_key = Array[UInt8, 256](fill=0)
 
 
 def c_array_to_string[N: Int](arr: Array[UInt8, N]) -> String:

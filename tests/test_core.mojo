@@ -10,7 +10,6 @@ from types import (
     EtmMenuItem,
     EtmSettingsSnapshot,
     EtmRuleDisplay,
-    EtmMixerRow,
     CURVE_LINEAR,
     CURVE_EARTRUMPET_LOG,
     CURVE_PERCEPTUAL_CUBE,
@@ -29,7 +28,7 @@ from audio_math import (
 )
 from config import AppConfig, AppRule
 from model import AudioStateModel, ascii_lower_utf8, contains_ci, session_matches_query
-from ui_layout import DrawList, FlyoutUIState, build_flyout_scene, hit_test, HIT_TAB_RECORDING, HIT_TAB_PLAYBACK, HIT_MIXER_BACK
+from ui_layout import DrawList, FlyoutUIState, build_flyout_scene, hit_test, HIT_TAB_RECORDING, HIT_TAB_PLAYBACK
 
 
 def _approx(a: Float32, b: Float32, eps: Float32 = 0.005) -> Bool:
@@ -45,9 +44,8 @@ def test_abi_sizes() raises:
     assert_equal(size_of[EtmSessionInfo](), 1544)
     assert_equal(size_of[EtmDrawCmd](), 56)
     assert_equal(size_of[EtmMenuItem](), 264)
-    assert_equal(size_of[EtmSettingsSnapshot](), 132)
+    assert_equal(size_of[EtmSettingsSnapshot](), 124)
     assert_equal(size_of[EtmRuleDisplay](), 384)
-    assert_equal(size_of[EtmMixerRow](), 700)
     print("ABI sizes matched expected C layout.")
 
 
@@ -192,14 +190,6 @@ def test_search_and_grouping() raises:
     assert_true(len(dl.cmds) > 15)
     assert_equal(dl.hits[hit_test(dl, 40, 25)].kind, HIT_TAB_PLAYBACK)
     assert_equal(dl.hits[hit_test(dl, 200, 25)].kind, HIT_TAB_RECORDING)
-
-    # Verify unified mixer mode layout, back button, and horizontal scroll clamping
-    ui.mixer_mode = True
-    ui.mixer_scroll_x = 99999.0
-    build_flyout_scene(dl, model, cfg, ui, True, True, 0xFF60CDFF)
-    assert_true(dl.width >= 560)
-    assert_true(ui.mixer_scroll_x <= dl.max_scroll_x)
-    assert_equal(dl.hits[hit_test(dl, 50, 28)].kind, HIT_MIXER_BACK)
     print("Grouping, sorting, search & layout hit-testing passed.")
 
 

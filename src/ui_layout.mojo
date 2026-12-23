@@ -40,8 +40,6 @@ from i18n import (
     s_no_devices,
     s_no_apps,
     s_no_search_matches,
-    s_mixer,
-    s_back,
     s_settings,
     s_curve_label,
 )
@@ -63,20 +61,14 @@ comptime HIT_APP_ROUTE: Int = 12
 comptime HIT_APP_ROW: Int = 13
 comptime HIT_APP_CH_L: Int = 14
 comptime HIT_APP_CH_R: Int = 15
-comptime HIT_BTN_MIXER: Int = 16
 comptime HIT_BTN_SETTINGS: Int = 17
 comptime HIT_BTN_SOUND_CPL: Int = 18
 comptime HIT_BTN_EXIT: Int = 19
 comptime HIT_SEARCH_CLEAR: Int = 20
 comptime HIT_DEV_CH_L: Int = 21
 comptime HIT_DEV_CH_R: Int = 22
-comptime HIT_MIXER_BACK: Int = 23
 
 comptime FLYOUT_W: Int = 400
-comptime MIXER_COL_W: Float32 = 268.0
-comptime MIXER_COL_GAP: Float32 = 12.0
-comptime MIXER_PAD: Float32 = 16.0
-comptime MIXER_MAX_W: Int = 860
 
 
 @fieldwise_init
@@ -174,19 +166,15 @@ struct DrawList(Copyable, Movable):
     var cmds: List[EtmDrawCmd]
     var pool: List[UInt8]
     var hits: List[HitBox]
-    var width: Int
     var height: Int
     var max_scroll: Float32
-    var max_scroll_x: Float32
 
     def __init__(out self):
         self.cmds = List[EtmDrawCmd]()
         self.pool = List[UInt8]()
         self.hits = List[HitBox]()
-        self.width = FLYOUT_W
         self.height = 360
         self.max_scroll = 0.0
-        self.max_scroll_x = 0.0
 
     def clear(mut self):
         self.cmds.clear()
@@ -311,8 +299,6 @@ struct FlyoutUIState(Copyable, Movable):
     var search_text: String
     var search_focused: Bool
     var scroll_y: Float32
-    var mixer_mode: Bool
-    var mixer_scroll_x: Float32
     var hover_x: Float32
     var hover_y: Float32
     var drag_kind: Int
@@ -327,8 +313,6 @@ struct FlyoutUIState(Copyable, Movable):
         self.search_text = String("")
         self.search_focused = False
         self.scroll_y = 0.0
-        self.mixer_mode = False
-        self.mixer_scroll_x = 0.0
         self.hover_x = -1.0
         self.hover_y = -1.0
         self.drag_kind = HIT_NONE
@@ -436,12 +420,7 @@ def build_flyout_scene(
     is_ru: Bool,
     accent_argb: UInt32,
 ):
-    if ui.mixer_mode:
-        _build_unified_mixer_scene(dl, model, cfg, ui, dark, is_ru, accent_argb)
-        return
     dl.clear()
-    dl.width = FLYOUT_W
-    dl.max_scroll_x = 0.0
     var pal = ThemePalette(dark, cfg.backdrop_mode, accent_argb)
     var W = Float32(FLYOUT_W)
     var flow = FLOW_CAPTURE if cfg.active_tab == 1 else FLOW_RENDER
@@ -752,8 +731,7 @@ def build_flyout_scene(
     # ===== Footer (48px, quiet secondary chrome) =====
     var fy = Float32(total_h) - footer_h
     dl.cmd_line(16.0, fy, W - 16.0, fy, pal.hairline, 1.0)
-    _draw_footer_btn(dl, pal, ui, fy, 16.0, 96.0, String("\uE9E9"), s_mixer(is_ru), HIT_BTN_MIXER)
-    _draw_footer_btn(dl, pal, ui, fy, 116.0, 112.0, String("\uE713"), s_settings(is_ru), HIT_BTN_SETTINGS)
+    _draw_footer_btn(dl, pal, ui, fy, 16.0, 112.0, String("\uE713"), s_settings(is_ru), HIT_BTN_SETTINGS)
     _draw_footer_btn(dl, pal, ui, fy, W - 84.0, 32.0, String("\uE7F6"), String(""), HIT_BTN_SOUND_CPL)
     _draw_footer_btn(dl, pal, ui, fy, W - 48.0, 32.0, String("\uE7E8"), String(""), HIT_BTN_EXIT, True)
 
@@ -782,305 +760,6 @@ def _draw_footer_btn(
     else:
         dl2.cmd_text(glyph, x, by, w, bh, 13.0, col, ETM_TXT_GLYPH | ETM_TXT_CENTER | ETM_TXT_VCENTER)
     dl2.add_hit(x, by, w, bh, hit_kind)
-
-
-def _build_unified_mixer_scene(
-    mut dl: DrawList,
-    model: AudioStateModel,
-    cfg: AppConfig,
-    mut ui: FlyoutUIState,
-    dark: Bool,
-    is_ru: Bool,
-    accent_argb: UInt32,
-):
-    """Unified tabbed mixer rendered inside the same Flyout window (compact width!)."""
-    dl.clear()
-    var pal = ThemePalette(dark, cfg.backdrop_mode, accent_argb)
-    var flow = FLOW_CAPTURE if cfg.active_tab == 1 else FLOW_RENDER
-    var play_cnt = model.count_devices(FLOW_RENDER)
-    var rec_cnt = model.count_devices(FLOW_CAPTURE)
-
-    # Filter columns strictly by active Playback / Recording tab
-    var tab_devs = List[Int]()
-    for i in range(len(model.devices)):
-        if model.devices[i].flow == flow:
-            tab_devs.append(i)
-    var n_devs = len(tab_devs)
-
-    var total_content_w: Float32 = MIXER_PAD * 2.0
-    if n_devs > 0:
-        total_content_w += Float32(n_devs) * MIXER_COL_W + Float32(n_devs - 1) * MIXER_COL_GAP
-    else:
-        total_content_w = Float32(560.0)
-
-    var win_w = Int(total_content_w)
-    if win_w < 580:
-        win_w = 580
-    if win_w > MIXER_MAX_W:
-        win_w = MIXER_MAX_W
-    var W = Float32(win_w)
-    dl.width = win_w
-
-    # Clamp horizontal scroll strictly so user can never fly into empty space
-    dl.max_scroll_x = total_content_w - W
-    if dl.max_scroll_x < 0.0:
-        dl.max_scroll_x = 0.0
-    if ui.mixer_scroll_x < 0.0:
-        ui.mixer_scroll_x = 0.0
-    if ui.mixer_scroll_x > dl.max_scroll_x:
-        ui.mixer_scroll_x = dl.max_scroll_x
-
-    # Measure tallest device column in the active tab for balanced adaptive height
-    var max_col_h: Float32 = 160.0
-    for td in range(n_devs):
-        var di = tab_devs[td]
-        var ch: Float32 = 80.0
-        var shown = 0
-        for si in range(len(model.devices[di].sessions)):
-            if cfg.show_hidden or (not model.devices[di].sessions[si].is_hidden):
-                shown += 1
-                ch += 52.0
-                var skey = model.devices[di].id + "|" + model.devices[di].sessions[si].group_key
-                if ui.expanded_ch_key == skey and model.devices[di].sessions[si].channel_count >= 2:
-                    ch += 48.0
-        if shown == 0:
-            ch += 44.0
-        ch += 8.0
-        if ch > max_col_h:
-            max_col_h = ch
-
-    var header_h: Float32 = 56.0
-    var footer_h: Float32 = 24.0 if dl.max_scroll_x > 0.5 else 16.0
-    var body_h = max_col_h
-    if body_h < 180.0:
-        body_h = 180.0
-    if body_h > 448.0:
-        body_h = 448.0
-    var total_h = Int(header_h + body_h + footer_h)
-    dl.height = total_h
-    dl.max_scroll = max_col_h - body_h
-    if dl.max_scroll < 0.0:
-        dl.max_scroll = 0.0
-    if ui.scroll_y < 0.0:
-        ui.scroll_y = 0.0
-    if ui.scroll_y > dl.max_scroll:
-        ui.scroll_y = dl.max_scroll
-
-    # Background + quiet outer hairline
-    dl.cmd_clear(pal.bg)
-    dl.cmd_rr(0.5, 0.5, W - 1.0, Float32(total_h) - 1.0, 12.0, UInt32(0), pal.hairline, 1.0)
-
-    # ===== Top bar (56px, exact 4px grid): Back + Playback/Recording tabs + Curve/Settings/Exit =====
-    var bx: Float32 = 16.0
-    var by: Float32 = 12.0
-    var bh: Float32 = 32.0
-    var bw: Float32 = 88.0
-    var b_hov = ui.hover_x >= bx and ui.hover_x <= bx + bw and ui.hover_y >= by and ui.hover_y <= by + bh
-    dl.cmd_rr(bx, by, bw, bh, 8.0, pal.raised_hover if b_hov else pal.raised, pal.hairline, 1.0)
-    dl.cmd_text(String("\uE72B"), bx + 8.0, by, 16.0, bh, 12.0, pal.fg, ETM_TXT_GLYPH | ETM_TXT_CENTER | ETM_TXT_VCENTER)
-    dl.cmd_text(s_back(is_ru), bx + 28.0, by, bw - 36.0, bh, 12.0, pal.fg, ETM_TXT_VCENTER | ETM_TXT_SEMIBOLD)
-    dl.add_hit(bx, by, bw, bh, HIT_MIXER_BACK)
-
-    # Segmented Playback / Recording tabs
-    var tabs_x = bx + bw + 12.0
-    var tab_play_w: Float32 = Float32(132.0) if is_ru else Float32(104.0)
-    var tab_rec_w: Float32 = Float32(104.0)
-    dl.cmd_rr(tabs_x, by, tab_play_w + tab_rec_w + 8.0, bh, 8.0, pal.input_bg, pal.hairline, 1.0)
-
-    var p_sel = flow == FLOW_RENDER
-    var p_lbl = s_playback(is_ru)
-    if play_cnt > 1:
-        p_lbl += " " + String(play_cnt)
-    var p_hov = ui.hover_x >= tabs_x + 4 and ui.hover_x <= tabs_x + tab_play_w + 4 and ui.hover_y >= by and ui.hover_y <= by + bh
-    if p_sel:
-        dl.cmd_rr(tabs_x + 4.0, by + 4.0, tab_play_w, 24.0, 4.0, pal.raised_hover if dark else pal.card, pal.top_highlight, 1.0)
-    elif p_hov:
-        dl.cmd_rr(tabs_x + 4.0, by + 4.0, tab_play_w, 24.0, 4.0, pal.raised)
-    dl.cmd_text(p_lbl, tabs_x + 4.0, by + 4.0, tab_play_w, 24.0, 12.0, pal.fg if p_sel else pal.fg_dim, ETM_TXT_CENTER | ETM_TXT_VCENTER | (ETM_TXT_SEMIBOLD if p_sel else 0))
-    dl.add_hit(tabs_x + 4.0, by, tab_play_w, bh, HIT_TAB_PLAYBACK)
-
-    var r_x = tabs_x + tab_play_w + 4.0
-    var r_sel = flow == FLOW_CAPTURE
-    var r_lbl = s_recording(is_ru)
-    if rec_cnt > 1:
-        r_lbl += " " + String(rec_cnt)
-    var r_hov = ui.hover_x >= r_x and ui.hover_x <= r_x + tab_rec_w and ui.hover_y >= by and ui.hover_y <= by + bh
-    if r_sel:
-        dl.cmd_rr(r_x, by + 4.0, tab_rec_w, 24.0, 4.0, pal.raised_hover if dark else pal.card, pal.top_highlight, 1.0)
-    elif r_hov:
-        dl.cmd_rr(r_x, by + 4.0, tab_rec_w, 24.0, 4.0, pal.raised)
-    dl.cmd_text(r_lbl, r_x, by + 4.0, tab_rec_w, 24.0, 12.0, pal.fg if r_sel else pal.fg_dim, ETM_TXT_CENTER | ETM_TXT_VCENTER | (ETM_TXT_SEMIBOLD if r_sel else 0))
-    dl.add_hit(r_x, by, tab_rec_w, bh, HIT_TAB_RECORDING)
-
-    # Right header controls: curve chip + settings + exit
-    var ex_x = W - 48.0
-    var ex_hov = ui.hover_x >= ex_x and ui.hover_x <= ex_x + 32.0 and ui.hover_y >= by and ui.hover_y <= by + bh
-    if ex_hov:
-        dl.cmd_rr(ex_x, by, 32.0, bh, 8.0, pal.raised_hover)
-    dl.cmd_text(String("\uE7E8"), ex_x, by, 32.0, bh, 13.0, pal.danger if ex_hov else pal.fg_dim, ETM_TXT_GLYPH | ETM_TXT_CENTER | ETM_TXT_VCENTER)
-    dl.add_hit(ex_x, by, 32.0, bh, HIT_BTN_EXIT)
-
-    var st_x = ex_x - 40.0
-    var st_hov = ui.hover_x >= st_x and ui.hover_x <= st_x + 32.0 and ui.hover_y >= by and ui.hover_y <= by + bh
-    if st_hov:
-        dl.cmd_rr(st_x, by, 32.0, bh, 8.0, pal.raised_hover)
-    dl.cmd_text(String("\uE713"), st_x, by, 32.0, bh, 13.0, pal.fg if st_hov else pal.fg_dim, ETM_TXT_GLYPH | ETM_TXT_CENTER | ETM_TXT_VCENTER)
-    dl.add_hit(st_x, by, 32.0, bh, HIT_BTN_SETTINGS)
-
-    var cv_x = st_x - 56.0
-    var cv_hov = ui.hover_x >= cv_x and ui.hover_x <= cv_x + 48.0 and ui.hover_y >= by and ui.hover_y <= by + bh
-    dl.cmd_rr(cv_x, by, 48.0, bh, 8.0, pal.raised_hover if cv_hov else pal.raised, pal.hairline, 1.0)
-    dl.cmd_text(s_curve_label(cfg.volume_curve, is_ru), cv_x, by, 48.0, bh, 11.0, pal.fg_dim, ETM_TXT_MONO | ETM_TXT_CENTER | ETM_TXT_VCENTER)
-    dl.add_hit(cv_x, by, 48.0, bh, HIT_CURVE_CHIP)
-
-    dl.cmd_line(16.0, header_h - 1.0, W - 16.0, header_h - 1.0, pal.hairline, 1.0)
-
-    # ===== Clipped Device Columns (active tab only) =====
-    var body_top = header_h + 8.0
-    var card_h = body_h - 8.0
-    dl.cmd_clip_push(0.0, header_h, W, body_h)
-
-    if n_devs == 0:
-        dl.cmd_text(String("\uE74F"), 0.0, body_top + 48.0, W, 28.0, 20.0, pal.fg_muted, ETM_TXT_GLYPH | ETM_TXT_CENTER | ETM_TXT_VCENTER)
-        dl.cmd_text(s_no_devices(is_ru), 24.0, body_top + 80.0, W - 48.0, 24.0, 13.0, pal.fg_dim, ETM_TXT_CENTER | ETM_TXT_VCENTER)
-    else:
-        var col_x = MIXER_PAD - ui.mixer_scroll_x
-        if n_devs == 1:
-            # Center single device column cleanly inside minimum 580px window
-            col_x = (W - MIXER_COL_W) * 0.5
-        for td in range(n_devs):
-            var di = tab_devs[td]
-            var dev = model.devices[di].copy()
-            var flow_devs = n_devs
-            dl.cmd_rr(col_x, body_top, MIXER_COL_W, card_h, 12.0, pal.card, pal.hairline, 1.0)
-
-            # Role tag (sentence case) + default green dot / clickable star
-            var role_lbl = String("Микрофон" if is_ru else "Input") if dev.flow == FLOW_CAPTURE else String("Вывод" if is_ru else "Output")
-            dl.cmd_text(role_lbl, col_x + 16.0, body_top + 8.0, 120.0, 16.0, 11.0, pal.fg_muted, ETM_TXT_VCENTER)
-            var star_x = col_x + MIXER_COL_W - 28.0
-            if flow_devs > 1:
-                if dev.is_default_media:
-                    dl.cmd_circle(star_x + 8.0, body_top + 16.0, 3.5, pal.accent)
-                else:
-                    dl.cmd_text(String("\uE734"), star_x - 2.0, body_top + 6.0, 20.0, 20.0, 12.0, pal.fg_muted, ETM_TXT_GLYPH | ETM_TXT_CENTER | ETM_TXT_VCENTER)
-                dl.add_hit(star_x - 4.0, body_top + 4.0, 28.0, 24.0, HIT_DEV_STAR, di, -1)
-
-            # Device name
-            dl.cmd_text(dev.name, col_x + 16.0, body_top + 24.0, MIXER_COL_W - 44.0, 20.0, 12.0, pal.fg, ETM_TXT_SEMIBOLD | ETM_TXT_ELLIPSIS | ETM_TXT_VCENTER)
-            dl.add_hit(col_x + 12.0, body_top + 4.0, MIXER_COL_W - 44.0, 40.0, HIT_DEV_HEADER, di, -1)
-
-            # Device master mute + fader + readout
-            var d_disp = linear_to_display(dev.volume_lin, cfg.volume_curve)
-            var d_pct = to_volume_pct(d_disp)
-            var d_drag = ui.drag_kind == HIT_DEV_SLIDER and ui.drag_dev_idx == di
-            var sx = col_x + 48.0
-            var sw = MIXER_COL_W - 112.0
-            var d_hov_sl = ui.hover_x >= sx - 6 and ui.hover_x <= sx + sw + 6 and ui.hover_y >= body_top + 44 and ui.hover_y <= body_top + 76
-
-            var m_hov = ui.hover_x >= col_x + 12 and ui.hover_x <= col_x + 44 and ui.hover_y >= body_top + 44 and ui.hover_y <= body_top + 76
-            if m_hov:
-                dl.cmd_rr(col_x + 12.0, body_top + 44.0, 32.0, 32.0, 8.0, pal.raised_hover)
-            dl.cmd_text(_speaker_glyph(dev.flow, dev.is_muted, d_pct), col_x + 12.0, body_top + 44.0, 32.0, 32.0, 16.0, pal.danger if dev.is_muted else pal.fg_dim, ETM_TXT_GLYPH | ETM_TXT_CENTER | ETM_TXT_VCENTER)
-            dl.add_hit(col_x + 8.0, body_top + 44.0, 36.0, 32.0, HIT_DEV_MUTE, di, -1)
-
-            _draw_fader(
-                dl, pal, sx, body_top + 56.0, sw, d_disp, dev.is_muted, True, d_hov_sl, d_drag,
-                cfg.show_peak_meters, dev.peak_l, dev.peak_r, dev.hold_l, dev.hold_r
-            )
-            dl.add_hit(sx - 6.0, body_top + 44.0, sw + 12.0, 32.0, HIT_DEV_SLIDER, di, -1, sx, sw)
-
-            var dev_show_db = (cfg.readout_mode == 2) or (cfg.readout_mode == 1 and (d_drag or d_hov_sl))
-            var d_rd = format_db(dev.volume_lin, dev.is_muted) if dev_show_db else String(d_pct)
-            dl.cmd_text(d_rd, col_x + MIXER_COL_W - 60.0, body_top + 44.0, 48.0, 28.0, Float32(11.0) if dev_show_db else Float32(13.0), pal.danger if dev.is_muted else pal.fg, ETM_TXT_MONO | ETM_TXT_RIGHT | ETM_TXT_VCENTER)
-
-            dl.cmd_line(col_x + 12.0, body_top + 80.0, col_x + MIXER_COL_W - 12.0, body_top + 80.0, pal.hairline, 1.0)
-
-            # Apps inside column
-            var row_y = body_top + 84.0 - ui.scroll_y
-            var list_bot = body_top + card_h - 4.0
-            dl.cmd_clip_push(col_x, body_top + 81.0, MIXER_COL_W, card_h - 85.0)
-            var shown_apps = 0
-            for si in range(len(dev.sessions)):
-                var s = dev.sessions[si].copy()
-                if s.is_hidden and not cfg.show_hidden:
-                    continue
-                shown_apps += 1
-                var a_disp = linear_to_display(s.volume_lin, cfg.volume_curve)
-                var a_pct = to_volume_pct(a_disp)
-                var a_drag = ui.drag_kind == HIT_APP_SLIDER and ui.drag_dev_idx == di and ui.drag_sess_idx == si
-                var r_hov = ui.hover_x >= col_x + 4 and ui.hover_x <= col_x + MIXER_COL_W - 4 and ui.hover_y >= row_y and ui.hover_y <= row_y + 52 and ui.hover_y >= body_top + 81 and ui.hover_y <= list_bot
-                if r_hov:
-                    dl.cmd_rr(col_x + 4.0, row_y + 2.0, MIXER_COL_W - 8.0, 48.0, 8.0, pal.row_hover)
-
-                var ix = col_x + 16.0
-                var iy = row_y + 14.0
-                dl.cmd_icon(ix, iy, 24.0, s.pid, s.is_system_sounds, s.app_id if s.app_id.byte_length() > 0 else s.exe_name, pal.danger if s.is_muted else pal.fg_dim)
-                if s.is_muted:
-                    dl.cmd_circle(ix + 21.0, iy + 21.0, 6.0, pal.danger, pal.card, 1.0)
-                    dl.cmd_text(String("\uE74F"), ix + 15.0, iy + 15.0, 12.0, 12.0, 7.0, UInt32(0xFFFFFFFF), ETM_TXT_GLYPH | ETM_TXT_CENTER | ETM_TXT_VCENTER)
-                dl.add_hit(ix - 4.0, row_y + 4.0, 32.0, 44.0, HIT_APP_MUTE, di, si)
-
-                var tx = col_x + 48.0
-                var lx = tx
-                if s.is_pinned:
-                    dl.cmd_text(String("\uE718"), tx, row_y + 6.0, 14.0, 16.0, 10.0, pal.accent, ETM_TXT_GLYPH | ETM_TXT_CENTER | ETM_TXT_VCENTER)
-                    lx = tx + 16.0
-                var right_res: Float32 = 84.0 if flow_devs > 1 else 60.0
-                dl.cmd_text(s.display_name, lx, row_y + 4.0, MIXER_COL_W - (lx - col_x) - right_res, 20.0, 12.0, pal.fg if s.is_active else pal.fg_dim, ETM_TXT_ELLIPSIS | ETM_TXT_VCENTER | (ETM_TXT_SEMIBOLD if s.is_active else 0))
-
-                if flow_devs > 1:
-                    var rtx = col_x + MIXER_COL_W - 80.0
-                    var rt_hov = ui.hover_x >= rtx and ui.hover_x <= rtx + 24 and ui.hover_y >= row_y + 4 and ui.hover_y <= row_y + 24
-                    if rt_hov:
-                        dl.cmd_rr(rtx, row_y + 4.0, 24.0, 20.0, 4.0, pal.raised_hover)
-                    dl.cmd_text(String("\uE8AB"), rtx, row_y + 4.0, 24.0, 20.0, 11.0, pal.accent if s.persisted_dev_id.byte_length() > 0 else pal.fg_muted, ETM_TXT_GLYPH | ETM_TXT_CENTER | ETM_TXT_VCENTER)
-                    dl.add_hit(rtx, row_y + 2.0, 24.0, 24.0, HIT_APP_ROUTE, di, si)
-
-                var asx = tx
-                var asw = MIXER_COL_W - 112.0
-                var a_hov_sl = ui.hover_x >= asx - 6 and ui.hover_x <= asx + asw + 6 and ui.hover_y >= row_y + 24 and ui.hover_y <= row_y + 52 and ui.hover_y >= body_top + 81 and ui.hover_y <= list_bot
-                _draw_fader(
-                    dl, pal, asx, row_y + 30.0, asw, a_disp, s.is_muted, False, a_hov_sl, a_drag,
-                    cfg.show_peak_meters, s.peak_l, s.peak_r, s.hold_l, s.hold_r
-                )
-                dl.add_hit(asx - 6.0, row_y + 24.0, asw + 12.0, 28.0, HIT_APP_SLIDER, di, si, asx, asw)
-                dl.add_hit(col_x + 4.0, row_y, MIXER_COL_W - 8.0, 52.0, HIT_APP_ROW, di, si)
-
-                var app_show_db = (cfg.readout_mode == 2) or (cfg.readout_mode == 1 and (a_drag or a_hov_sl))
-                var a_rd = format_db(s.volume_lin, s.is_muted) if app_show_db else String(a_pct)
-                dl.cmd_text(a_rd, col_x + MIXER_COL_W - 60.0, row_y + 20.0, 48.0, 24.0, Float32(10.5) if app_show_db else Float32(11.0), pal.danger if s.is_muted else (pal.fg if (a_drag or a_hov_sl) else pal.fg_dim), ETM_TXT_MONO | ETM_TXT_RIGHT | ETM_TXT_VCENTER)
-                row_y += 52.0
-
-                var skey = dev.id + "|" + s.group_key
-                if ui.expanded_ch_key == skey and s.channel_count >= 2:
-                    var csx = col_x + 48.0
-                    var csw = MIXER_COL_W - 108.0
-                    dl.cmd_text("L", col_x + 20.0, row_y + 4.0, 20.0, 16.0, 11.0, pal.fg_muted, ETM_TXT_MONO | ETM_TXT_CENTER | ETM_TXT_VCENTER)
-                    _draw_fader(dl, pal, csx, row_y + 10.0, csw, linear_to_display(s.ch_vol[0], cfg.volume_curve), s.is_muted, False, False, ui.drag_kind == HIT_APP_CH_L and ui.drag_dev_idx == di and ui.drag_sess_idx == si, False, 0, 0, 0, 0)
-                    dl.add_hit(csx - 4.0, row_y, csw + 8.0, 24.0, HIT_APP_CH_L, di, si, csx, csw)
-                    dl.cmd_text(String(to_volume_pct(linear_to_display(s.ch_vol[0], cfg.volume_curve))), col_x + MIXER_COL_W - 52.0, row_y + 4.0, 40.0, 16.0, 11.0, pal.fg_muted, ETM_TXT_MONO | ETM_TXT_RIGHT | ETM_TXT_VCENTER)
-
-                    dl.cmd_text("R", col_x + 20.0, row_y + 28.0, 20.0, 16.0, 11.0, pal.fg_muted, ETM_TXT_MONO | ETM_TXT_CENTER | ETM_TXT_VCENTER)
-                    _draw_fader(dl, pal, csx, row_y + 34.0, csw, linear_to_display(s.ch_vol[1], cfg.volume_curve), s.is_muted, False, False, ui.drag_kind == HIT_APP_CH_R and ui.drag_dev_idx == di and ui.drag_sess_idx == si, False, 0, 0, 0, 0)
-                    dl.add_hit(csx - 4.0, row_y + 24.0, csw + 8.0, 24.0, HIT_APP_CH_R, di, si, csx, csw)
-                    dl.cmd_text(String(to_volume_pct(linear_to_display(s.ch_vol[1], cfg.volume_curve))), col_x + MIXER_COL_W - 52.0, row_y + 28.0, 40.0, 16.0, 11.0, pal.fg_muted, ETM_TXT_MONO | ETM_TXT_RIGHT | ETM_TXT_VCENTER)
-                    row_y += 48.0
-
-            if shown_apps == 0:
-                dl.cmd_text(s_no_apps(is_ru), col_x + 16.0, body_top + 92.0, MIXER_COL_W - 32.0, 28.0, 12.0, pal.fg_muted, ETM_TXT_CENTER | ETM_TXT_VCENTER)
-            dl.cmd_clip_pop()
-            col_x += MIXER_COL_W + MIXER_COL_GAP
-
-    dl.cmd_clip_pop()
-
-    # Horizontal scrollbar pill strictly when overflowing
-    if dl.max_scroll_x > 0.5:
-        var track_w = W - 32.0
-        var thumb_w = track_w * (W / total_content_w)
-        if thumb_w < 48.0:
-            thumb_w = 48.0
-        var thumb_x = 16.0 + (track_w - thumb_w) * (ui.mixer_scroll_x / dl.max_scroll_x)
-        dl.cmd_rr(thumb_x, Float32(total_h) - 12.0, thumb_w, 4.0, 2.0, pal.fg_muted)
 
 
 def hit_test(dl: DrawList, px: Float32, py: Float32) -> Int:
