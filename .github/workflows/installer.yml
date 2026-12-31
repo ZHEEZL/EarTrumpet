@@ -105,34 +105,34 @@ jobs:
           }
 
           function Get-IsccVersion([string]$path) {
-            if (-not $path -or -not (Test-Path $path)) { return [version]"0.0.0.0" }
-            $vi = (Get-Item $path).VersionInfo
-            return [version]::new($vi.FileMajorPart, $vi.FileMinorPart, $vi.FileBuildPart, $vi.FilePrivatePart)
+            if (-not $path -or -not (Test-Path $path)) { return [version]"0.0.0" }
+            $banner = (& $path /? 2>&1 | Out-String)
+            if ($banner -match 'Inno Setup\s+(\d+\.\d+\.\d+)') {
+              return [version]$Matches[1]
+            }
+            $dll = Join-Path (Split-Path -Parent $path) "ISCmplr.dll"
+            if (Test-Path $dll) {
+              $vi = (Get-Item $dll).VersionInfo
+              if ($vi.FileMajorPart -gt 0) {
+                return [version]::new($vi.FileMajorPart, $vi.FileMinorPart, $vi.FileBuildPart)
+              }
+            }
+            return [version]"0.0.0"
           }
 
           $iscc = Find-Iscc
           $curVer = Get-IsccVersion $iscc
           Write-Host "Pre-installed Inno Setup: $iscc ($curVer)"
 
-          if ($curVer -lt [version]"6.6.0.0") {
-            Write-Host "Upgrading Inno Setup via Chocolatey for WizardStyle=modern dynamic windows11..."
+          if ($curVer -lt [version]"6.6.0") {
+            Write-Host "Installing/upgrading Inno Setup via Chocolatey for WizardStyle=modern dynamic windows11..."
             choco upgrade innosetup -y --no-progress
             $iscc = Find-Iscc
             $curVer = Get-IsccVersion $iscc
             Write-Host "After choco upgrade: $iscc ($curVer)"
           }
 
-          if ($curVer -lt [version]"6.6.0.0") {
-            Write-Host "Fetching official latest Inno Setup 6 installer from jrsoftware.org..."
-            $setupTmp = Join-Path $env:RUNNER_TEMP "innosetup-latest.exe"
-            Invoke-WebRequest -Uri "https://jrsoftware.org/download.php/is.exe" -OutFile $setupTmp
-            Start-Process -FilePath $setupTmp -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-" -Wait
-            $iscc = Find-Iscc
-            $curVer = Get-IsccVersion $iscc
-            Write-Host "After official install: $iscc ($curVer)"
-          }
-
-          if ($curVer -lt [version]"6.6.0.0") {
+          if ($curVer -lt [version]"6.6.0") {
             throw "Inno Setup 6.6+ is required for modern dynamic Windows 11 styling, found $curVer."
           }
 
