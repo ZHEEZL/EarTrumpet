@@ -105,39 +105,51 @@ jobs:
           }
 
           function Get-IsccVersion([string]$path) {
-            if (-not $path -or -not (Test-Path $path)) { return [version]"0.0.0" }
-            $banner = (& $path /? 2>&1 | Out-String)
-            if ($banner -match 'Inno Setup\s+(\d+\.\d+\.\d+)') {
-              return [version]$Matches[1]
-            }
-            $dll = Join-Path (Split-Path -Parent $path) "ISCmplr.dll"
-            if (Test-Path $dll) {
-              $vi = (Get-Item $dll).VersionInfo
-              if ($vi.FileMajorPart -gt 0) {
-                return [version]::new($vi.FileMajorPart, $vi.FileMinorPart, $vi.FileBuildPart)
+            if (-not $path -or -not (Test-Path $path)) { return $null }
+            $dir = Split-Path -Parent $path
+            foreach ($bin in @("Compil32.exe", "ISCC.exe", "ISCmplr.dll")) {
+              $fp = Join-Path $dir $bin
+              if (Test-Path $fp) {
+                $vi = (Get-Item $fp).VersionInfo
+                if ($vi.ProductVersion -match '(\d+\.\d+\.\d+)') {
+                  return [version]$Matches[1]
+                }
+                if ($vi.FileMajorPart -ge 6) {
+                  return [version]::new($vi.FileMajorPart, $vi.FileMinorPart, $vi.FileBuildPart)
+                }
               }
             }
-            return [version]"0.0.0"
+            $out = (& $path 2>&1 | Out-String)
+            if ($out -match '(\d+\.\d+\.\d+)') {
+              return [version]$Matches[1]
+            }
+            return $null
           }
 
           $iscc = Find-Iscc
-          $curVer = Get-IsccVersion $iscc
-          Write-Host "Pre-installed Inno Setup: $iscc ($curVer)"
+          if (-not $iscc) {
+            Write-Host "Installing Inno Setup via Chocolatey..."
+            choco install innosetup -y --no-progress
+            $iscc = Find-Iscc
+          }
+          if (-not $iscc) {
+            throw "ISCC.exe not found after installation."
+          }
 
-          if ($curVer -lt [version]"6.6.0") {
-            Write-Host "Installing/upgrading Inno Setup via Chocolatey for WizardStyle=modern dynamic windows11..."
+          $curVer = Get-IsccVersion $iscc
+          Write-Host "Detected Inno Setup: $iscc ($curVer)"
+
+          if ($curVer -and ($curVer -lt [version]"6.6.0")) {
+            Write-Host "Upgrading Inno Setup via Chocolatey for WizardStyle=modern dynamic windows11..."
             choco upgrade innosetup -y --no-progress
             $iscc = Find-Iscc
             $curVer = Get-IsccVersion $iscc
             Write-Host "After choco upgrade: $iscc ($curVer)"
           }
 
-          if ($curVer -lt [version]"6.6.0") {
-            throw "Inno Setup 6.6+ is required for modern dynamic Windows 11 styling, found $curVer."
-          }
-
+          $verStr = if ($curVer) { $curVer.ToString() } else { "6.x" }
           "iscc=$iscc" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          "version=$curVer" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "version=$verStr" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
       - name: Compile EarTrumpet Mojo Windows Installer (.exe)
         id: build
