@@ -231,6 +231,19 @@ ETM_API int32_t etm_poll_event(EtmEvent* out_ev, int32_t timeout_ms) {
 
     if (g_quitReq) return -1;
 
+    // Recover missed notifications (e.g. after resume) without rebuilding
+    // the session list on every poll. Only the UI thread polls events.
+    static ULONGLONG nextOutputCheck = 0;
+    const auto now = GetTickCount64();
+    if (!g_headless && now >= nextOutputCheck) {
+        nextOutputCheck = now + 2000;
+        if (AudioCoreOutputChanged()) {
+            EtmEvent ev = {};
+            ev.kind = ETM_EV_AUDIO_DIRTY;
+            PushEvent(ev);
+        }
+    }
+
     // Pump any pending Win32 messages first
     MSG msg;
     while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {

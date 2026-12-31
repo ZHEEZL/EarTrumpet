@@ -1,0 +1,270 @@
+name: Build Windows Installer
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to package into installer (e.g. v1.2.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-installer:
+    name: Inno Setup Windows x64 Installer
+    runs-on: windows-latest
+
+    steps:
+      - name: Resolve release tag & version
+        id: meta
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            "${{ inputs.tag }}"
+          } else {
+            "${{ github.event.release.tag_name }}"
+          }
+          $tag = $tag.Trim()
+          if (-not $tag) { throw "Release tag could not be resolved." }
+          $ver = $tag -replace '^v', ''
+          if ($ver -notmatch '^\d+\.\d+\.\d+$') {
+            throw "Expected semantic version tag like v1.2.0, got '$tag'."
+          }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Building installer for tag $tag (version $ver)"
+
+      - name: Checkout repository at release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.tag }}
+
+      - name: Download & verify portable release archive
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $ver = "${{ steps.meta.outputs.version }}"
+          $zipName = "EarTrumpetMojo-v$ver-win-x64.zip"
+          $shaName = "$zipName.sha256"
+          $workDir = Join-Path $env:RUNNER_TEMP "etm-dl"
+          $stageDir = Join-Path $env:RUNNER_TEMP "etm-stage"
+          New-Item -ItemType Directory -Force $workDir, $stageDir | Out-Null
+
+          $downloaded = $false
+          for ($attempt = 1; $attempt -le 4; $attempt++) {
+            gh release download $tag -R "${{ github.repository }}" -p $zipName -p $shaName -D $workDir --clobber
+            if ($LASTEXITCODE -eq 0 -and (Test-Path (Join-Path $workDir $zipName))) {
+              $downloaded = $true
+              break
+            }
+            Write-Host "Release asset not ready yet (attempt $attempt/4), waiting 5s..."
+            Start-Sleep -Seconds 5
+          }
+          if (-not $downloaded) {
+            throw "Failed to download $zipName from release $tag."
+          }
+
+          $zipPath = Join-Path $workDir $zipName
+          $shaPath = Join-Path $workDir $shaName
+          if (Test-Path $shaPath) {
+            $expected = ((Get-Content $shaPath -Raw).Trim() -split '\s+')[0].ToLower()
+            $actual = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLower()
+            if ($actual -ne $expected) {
+              throw "SHA-256 mismatch for $zipName! Expected $expected, got $actual"
+            }
+            Write-Host "Verified SHA-256 of $zipName ($actual)"
+          }
+
+          Expand-Archive -Path $zipPath -DestinationPath $stageDir -Force
+          "stage_dir=$stageDir" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Get-ChildItem -Recurse $stageDir | Select-Object FullName, Length
+
+      - name: Install / ensure Inno Setup 6.6+
+        id: inno
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Find-Iscc {
+            $candidates = @(
+              "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+              "C:\Program Files\Inno Setup 6\ISCC.exe"
+            )
+            foreach ($c in $candidates) {
+              if (Test-Path $c) { return $c }
+            }
+            $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+            if ($cmd) { return $cmd.Source }
+            return $null
+          }
+
+          function Get-IsccVersion([string]$path) {
+            if (-not $path -or -not (Test-Path $path)) { return [version]"0.0.0.0" }
+            $vi = (Get-Item $path).VersionInfo
+            return [version]::new($vi.FileMajorPart, $vi.FileMinorPart, $vi.FileBuildPart, $vi.FilePrivatePart)
+          }
+
+          $iscc = Find-Iscc
+          $curVer = Get-IsccVersion $iscc
+          Write-Host "Pre-installed Inno Setup: $iscc ($curVer)"
+
+          if ($curVer -lt [version]"6.6.0.0") {
+            Write-Host "Upgrading Inno Setup via Chocolatey for WizardStyle=modern dynamic windows11..."
+            choco upgrade innosetup -y --no-progress
+            $iscc = Find-Iscc
+            $curVer = Get-IsccVersion $iscc
+            Write-Host "After choco upgrade: $iscc ($curVer)"
+          }
+
+          if ($curVer -lt [version]"6.6.0.0") {
+            Write-Host "Fetching official latest Inno Setup 6 installer from jrsoftware.org..."
+            $setupTmp = Join-Path $env:RUNNER_TEMP "innosetup-latest.exe"
+            Invoke-WebRequest -Uri "https://jrsoftware.org/download.php/is.exe" -OutFile $setupTmp
+            Start-Process -FilePath $setupTmp -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-" -Wait
+            $iscc = Find-Iscc
+            $curVer = Get-IsccVersion $iscc
+            Write-Host "After official install: $iscc ($curVer)"
+          }
+
+          if ($curVer -lt [version]"6.6.0.0") {
+            throw "Inno Setup 6.6+ is required for modern dynamic Windows 11 styling, found $curVer."
+          }
+
+          "iscc=$iscc" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "version=$curVer" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Compile EarTrumpet Mojo Windows Installer (.exe)
+        id: build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = "${{ steps.meta.outputs.version }}"
+          $iscc = "${{ steps.inno.outputs.iscc }}"
+          $stageDir = Join-Path $env:RUNNER_TEMP "etm-stage"
+          $outDir = Join-Path $env:GITHUB_WORKSPACE "release-out"
+          New-Item -ItemType Directory -Force $outDir | Out-Null
+
+          & $iscc "/DMyAppVersion=$ver" "/DSourceDir=$stageDir" "/DOutputDirPath=$outDir" "installer\EarTrumpetMojo.iss"
+          if ($LASTEXITCODE -ne 0) {
+            throw "ISCC.exe failed with exit code $LASTEXITCODE"
+          }
+
+          $exeName = "EarTrumpetMojo-v$ver-win-x64-Setup.exe"
+          $exePath = Join-Path $outDir $exeName
+          if (-not (Test-Path $exePath)) {
+            throw "Expected installer not found at $exePath"
+          }
+
+          $shaPath = "$exePath.sha256"
+          $hash = (Get-FileHash -Path $exePath -Algorithm SHA256).Hash.ToLower()
+          "$hash  $exeName" | Set-Content -Path $shaPath -Encoding Ascii
+          $sizeMb = [math]::Round((Get-Item $exePath).Length / 1MB, 2)
+
+          "exe_name=$exeName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "exe_path=$exePath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "sha_path=$shaPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "sha256=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "size_mb=$sizeMb" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Built $exeName ($sizeMb MB) SHA-256: $hash"
+
+      - name: Smoke-test silent install, --dump, and clean uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exePath = "${{ steps.build.outputs.exe_path }}"
+          $installDir = Join-Path $env:RUNNER_TEMP "etm-install-verify проверка"
+          if (Test-Path $installDir) { Remove-Item -Recurse -Force $installDir }
+
+          Write-Host "Running silent install to: $installDir"
+          $p = Start-Process -FilePath $exePath -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", "/TASKS=`"!autostart,!desktopicon`"", "/DIR=`"$installDir`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) {
+            throw "Silent install failed with exit code $($p.ExitCode)"
+          }
+
+          $expectedFiles = @(
+            "EarTrumpetMojo.exe",
+            "AudioBridge.dll",
+            "CompilerRT.dll",
+            "Globals.dll",
+            "RuntimeGlobals.dll",
+            "LLVMSupport.dll",
+            "assets\Icon-Dark.ico",
+            "assets\Icon-Light.ico",
+            "assets\SetupIcon.ico",
+            "README.md",
+            "LICENSE",
+            "CHANGELOG.md",
+            "unins000.exe"
+          )
+          foreach ($f in $expectedFiles) {
+            $full = Join-Path $installDir $f
+            if (-not (Test-Path $full)) {
+              throw "Missing expected installed file: $f"
+            }
+          }
+          Write-Host "All $($expectedFiles.Count) installed files verified."
+
+          Push-Location $installDir
+          try {
+            $dumpOut = & (Join-Path $installDir "EarTrumpetMojo.exe") --dump 2>&1 | Out-String
+          } finally {
+            Pop-Location
+          }
+          if ($dumpOut -notmatch "EarTrumpet Mojo Diagnostic Report") {
+            throw "Installed --dump verification failed: $dumpOut"
+          }
+          Write-Host "Verified installed EarTrumpetMojo.exe --dump from Unicode path."
+
+          $unins = Join-Path $installDir "unins000.exe"
+          $u = Start-Process -FilePath $unins -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
+          if ($u.ExitCode -ne 0) {
+            throw "Silent uninstall failed with exit code $($u.ExitCode)"
+          }
+          Start-Sleep -Seconds 2
+          if (Test-Path (Join-Path $installDir "EarTrumpetMojo.exe")) {
+            throw "Uninstall did not remove EarTrumpetMojo.exe"
+          }
+          Write-Host "Verified clean uninstall."
+
+      - name: Upload installer & checksum to GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh release upload "${{ steps.meta.outputs.tag }}" `
+            "${{ steps.build.outputs.exe_path }}" `
+            "${{ steps.build.outputs.sha_path }}" `
+            -R "${{ github.repository }}" --clobber
+          if ($LASTEXITCODE -ne 0) {
+            throw "gh release upload failed with exit code $LASTEXITCODE"
+          }
+
+      - name: Upload installer as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EarTrumpetMojo-v${{ steps.meta.outputs.version }}-win-x64-Setup
+          path: |
+            ${{ steps.build.outputs.exe_path }}
+            ${{ steps.build.outputs.sha_path }}
+
+      - name: Write job summary
+        shell: pwsh
+        run: |
+          @"
+          ## EarTrumpet Mojo Installer Build (`${{ steps.meta.outputs.tag }}`)
+
+          | Property | Value |
+          | --- | --- |
+          | Installer | `${{ steps.build.outputs.exe_name }}` |
+          | Size | `${{ steps.build.outputs.size_mb }} MB` |
+          | SHA-256 | ``${{ steps.build.outputs.sha256 }}`` |
+          | Inno Setup | `${{ steps.inno.outputs.version }}` (`WizardStyle=modern dynamic windows11`) |
+          | Smoke Test | Passed (silent Unicode-path install, `--dump`, clean uninstall) |
+          "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append

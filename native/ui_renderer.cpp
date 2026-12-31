@@ -1330,7 +1330,7 @@ static void RenderSettings() {
         float y = 20.0f - (float)g_settingsScrollY;
         DrawDWriteText(g_settingsRt, br, ru ? L"Настройки" : L"Settings", D2D1::RectF(24, y, W - 24, y + 28), 20, ETM_TXT_SEMIBOLD, fg);
         y += 28;
-        DrawDWriteText(g_settingsRt, br, L"EarTrumpet Mojo · v1.0 · x64 · Mojo 1.4.0", D2D1::RectF(24, y, W - 24, y + 20), 11, ETM_TXT_MONO, muted);
+        DrawDWriteText(g_settingsRt, br, L"EarTrumpet Mojo · v1.2.0 · x64 · Mojo 1.4.0", D2D1::RectF(24, y, W - 24, y + 20), 11, ETM_TXT_MONO, muted);
         y += 32;
 
         drawSegRow(y, ru ? L"Тема" : L"Theme", 1, g_snap.theme_mode, { {0, ru ? L"Авто" : L"Auto"}, {1, ru ? L"Тёмная" : L"Dark"}, {2, ru ? L"Светлая" : L"Light"} });

@@ -16,7 +16,7 @@
 
 ## Что нового по сравнению со старым EarTrumpet 2.3.0.0
 
-| | Старый EarTrumpet (2.3.0.0) | EarTrumpet Mojo (1.1.1) |
+| | Старый EarTrumpet (2.3.0.0) | EarTrumpet Mojo (1.2.0) |
 | --- | --- | --- |
 | Рантайм | x86, .NET Framework 4.6.2, WPF | Нативный x64 Mojo 1.4.0 + Direct2D/DirectWrite |
 | Память в фоне (трей) | ~45–80+ МБ | **~21 МБ** Working Set |
@@ -35,7 +35,12 @@
 
 ## Быстрый старт (готовый релиз)
 
-1. Скачай `EarTrumpetMojo-v1.1.1-win-x64.zip` из Releases (и при желании сверь `.sha256`).
+### Вариант 1 — Установщик Windows (рекомендуется)
+1. Скачай `EarTrumpetMojo-v1.2.0-win-x64-Setup.exe` из [Releases](https://github.com/ZHEEZL/EarTrumpet/releases) (и при желании сверь `.sha256`).
+2. Запусти установщик — по умолчанию ставится для текущего пользователя (`%LOCALAPPDATA%\Programs\EarTrumpetMojo`) без запроса UAC, умеет мягко обновлять запущенную версию, добавляет ярлыки, автозапуск и стандартное удаление через Windows.
+
+### Вариант 2 — Портативный архив
+1. Скачай `EarTrumpetMojo-v1.2.0-win-x64.zip` из [Releases](https://github.com/ZHEEZL/EarTrumpet/releases) (и при желании сверь `.sha256`).
 2. Распакуй в любую удобную папку (поддерживаются пробелы и кириллица в пути).
 3. Запусти `EarTrumpetMojo.exe`.
 4. *(Опционально)* В **Настройках** включи **«Запуск вместе с Windows»** и отключи автозапуск старого EarTrumpet в Диспетчере задач.
@@ -100,11 +105,12 @@ EarTrumpetMojo.exe --smoke-ui out.bmp [--expanded] [--recording] [--light]
 
 ```cmd
 build.cmd
-powershell -ExecutionPolicy Bypass -File package.ps1 -Version 1.1.1
+powershell -ExecutionPolicy Bypass -File package.ps1 -Version 1.2.0
 ```
 
 `build.cmd` собирает `dist\AudioBridge.dll`, `dist\EarTrumpetMojo.exe` с `--target-cpu x86-64` (SSE2, совместимо с Intel и AMD), копирует runtime DLL и запускает модульные тесты (`tests\test_core.mojo`, включая проверку размеров всех C-ABI структур).
-`package.ps1` упаковывает переносимый архив `release\EarTrumpetMojo-v1.1.1-win-x64.zip` + `.sha256` и автоматически проверяет распаковку и `--dump` из временной папки с пробелами и кириллицей.
+`package.ps1` упаковывает переносимый архив `release\EarTrumpetMojo-v1.2.0-win-x64.zip` + `.sha256` и автоматически проверяет распаковку и `--dump` из временной папки с пробелами и кириллицей.
+`.github/workflows/installer.yml` автоматически собирает Windows-установщик `EarTrumpetMojo-v1.2.0-win-x64-Setup.exe` + `.sha256` через Inno Setup 6 при публикации релиза (или ручном запуске workflow) и прикрепляет его к GitHub Release.
 
 ---
 
@@ -128,6 +134,8 @@ native/
 tests/
   test_core.mojo    Модульные тесты ядра и сверка размеров C-ABI структур
 assets/             Иконки приложения (Dark / Light)
+installer/          Скрипт Inno Setup 6, генератор и HiDPI-графика установщика
+.github/workflows/  GitHub Actions workflow сборки и проверки .exe установщика
 docs/               Скриншоты для README
 build.cmd           Сборка и запуск тестов
 package.ps1         Упаковка и проверка портативного релиза

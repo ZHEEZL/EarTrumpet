@@ -63,6 +63,7 @@ extern UINT g_wmWake;
 int AudioCoreInit();
 void AudioCoreShutdown();
 int AudioCoreRefresh();
+bool AudioCoreOutputChanged();
 int AudioCorePollPeaks();
 int AudioCoreGetDeviceCount();
 int AudioCoreGetDeviceInfo(int idx, EtmDeviceInfo* outDev);

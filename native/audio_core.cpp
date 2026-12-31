@@ -336,13 +336,20 @@ public:
         *ppv = nullptr;
         return E_NOINTERFACE;
     }
-    HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR, DWORD) override { SignalAudioDirty(); return S_OK; }
-    HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR) override { SignalAudioDirty(); return S_OK; }
-    HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR) override { SignalAudioDirty(); return S_OK; }
-    HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow, ERole, LPCWSTR) override { SignalAudioDirty(); return S_OK; }
+    // Endpoint changes can arrive mid-enumeration or just after a volume event.
+    // PushEvent coalesces pending refreshes without losing the last change.
+    static void QueueEndpointRefresh() {
+        EtmEvent ev = {};
+        ev.kind = ETM_EV_AUDIO_DIRTY;
+        PushEvent(ev);
+    }
+    HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR, DWORD) override { QueueEndpointRefresh(); return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR) override { QueueEndpointRefresh(); return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR) override { QueueEndpointRefresh(); return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow, ERole, LPCWSTR) override { QueueEndpointRefresh(); return S_OK; }
     HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY key) override {
         if (IsEqualPropertyKey(key, PKEY_Device_FriendlyName)) {
-            SignalAudioDirty();
+            QueueEndpointRefresh();
         }
         return S_OK;
     }
@@ -509,6 +516,22 @@ static std::string GetDefaultIdFor(EDataFlow flow, ERole role) {
     }
     dev->Release();
     return id;
+}
+
+bool AudioCoreOutputChanged() {
+    std::lock_guard<std::mutex> lk(g_audioMtx);
+    if (!g_enumerator) return false;
+    const auto id = GetDefaultIdFor(eRender, eMultimedia);
+    for (auto* d : g_devices) {
+        if (d->flow != 0 || !d->isDefaultMedia) continue;
+        if (id != d->id || !d->epVol) return true;
+        BOOL muted = FALSE;
+        float volume = 0;
+        return FAILED(d->epVol->GetMute(&muted)) || (muted != FALSE) != d->isMuted ||
+               FAILED(d->epVol->GetMasterVolumeLevelScalar(&volume)) ||
+               std::abs(volume - d->volume) > 0.0001f;
+    }
+    return !id.empty();
 }
 
 static void EnumerateFlowLocked(EDataFlow flow) {
